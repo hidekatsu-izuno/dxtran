@@ -103,6 +103,9 @@ impl OrderPlanner {
                                 Expr::Column(c) if columns.contains(&c) => Ok(Transformed::yes(
                                     Expr::Column(Column::new(Some(alias.clone()), c.name)),
                                 )),
+                                Expr::OuterReferenceColumn(_, c) => {
+                                    Ok(Transformed::yes(Expr::Column(c)))
+                                }
                                 _ => Ok(Transformed::no(e)),
                             })?
                             .data;

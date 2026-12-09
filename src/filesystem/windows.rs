@@ -343,7 +343,7 @@ pub fn publish(_: &Path, dest: &Path, overwrite: bool, file: &File) -> io::Resul
         // for the header. Its zeroed bytes are valid for every field. This unique
         // reference is used only here, before accessing the variable tail.
         let info = unsafe { &mut *buffer.cast::<FILE_RENAME_INFO>() };
-        info.Anonymous.ReplaceIfExists = overwrite;
+        info.Anonymous.ReplaceIfExists = u8::from(overwrite);
         info.RootDirectory = null_mut();
         info.FileNameLength = file_name_length;
     }

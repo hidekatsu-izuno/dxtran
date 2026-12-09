@@ -56,11 +56,14 @@ impl TableProvider for SourceTable {
     async fn scan(
         &self,
         _: &dyn Session,
-        projection: Option<&Vec<usize>>,
+        projection: Option<&[usize]>,
         _: &[Expr],
         _: Option<usize>,
     ) -> DFResult<Arc<dyn ExecutionPlan>> {
-        Ok(Arc::new(SourceExec::new(self.clone(), projection.cloned())))
+        Ok(Arc::new(SourceExec::new(
+            self.clone(),
+            projection.map(<[usize]>::to_vec),
+        )))
     }
 }
 #[derive(Debug)]

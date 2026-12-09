@@ -26,7 +26,7 @@ pub(super) fn context(resources: &Resources, spill: Option<&Path>) -> Result<Ses
     let mut config = SessionConfig::new()
         .with_target_partitions(resources.threads)
         .with_batch_size(8192);
-    config.options_mut().execution.time_zone = Some("UTC".into());
+    config.options_mut().execution.time_zone = Some("UTC".parse()?);
     config
         .options_mut()
         .sql_parser

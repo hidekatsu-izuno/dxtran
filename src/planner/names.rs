@@ -98,7 +98,18 @@ impl Visitor for AliasNames {
             | TableFactor::Unpivot { alias, .. }
             | TableFactor::MatchRecognize { alias, .. }
             | TableFactor::XmlTable { alias, .. }
-            | TableFactor::SemanticView { alias, .. } => alias,
+            | TableFactor::SemanticView { alias, .. } => alias.as_ref(),
+            TableFactor::UnpivotExpr {
+                value_alias,
+                attribute_alias,
+                ..
+            } => {
+                check_alias(&value_alias.value)?;
+                if let Some(alias) = attribute_alias {
+                    check_alias(&alias.value)?;
+                }
+                None
+            }
         };
         if let Some(alias) = alias {
             check_table_alias(alias)?;

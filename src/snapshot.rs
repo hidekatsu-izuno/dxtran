@@ -162,7 +162,7 @@ impl TableProvider for SnapshotTable {
     async fn scan(
         &self,
         _: &dyn Session,
-        projection: Option<&Vec<usize>>,
+        projection: Option<&[usize]>,
         _: &[Expr],
         _: Option<usize>,
     ) -> DFResult<Arc<dyn ExecutionPlan>> {
@@ -198,7 +198,7 @@ impl TableProvider for SnapshotTable {
         ));
         Ok(Arc::new(SnapshotExec {
             table: self.clone(),
-            projection: projection.cloned(),
+            projection: projection.map(<[usize]>::to_vec),
             properties,
         }))
     }
