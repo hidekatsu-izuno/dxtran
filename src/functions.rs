@@ -2,6 +2,7 @@
 mod arguments;
 mod charset;
 mod cobol;
+pub(crate) mod cobol_compute;
 mod encoded;
 
 use crate::{

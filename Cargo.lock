@@ -1344,6 +1344,7 @@ dependencies = [
  "jtc-utils",
  "memchr",
  "mlua",
+ "num-bigint 0.5.1",
  "parquet",
  "regex",
  "rustix",

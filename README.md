@@ -124,6 +124,8 @@ SELECT cobol_to_char(123.45, '$$$$9.99');     -- ' $123.45'
 SELECT cobol_to_char(123.45, '9(5)V99');      -- '0012345'
 ```
 
+ジョブ直下に `cobol: {mode: fujitsu-18}` を指定すると、SQL で `cobol_compute(式, scale)` と `cobol_compute_rounded(式, scale)` を使えます。式中の固定小数点の四則演算を選択した COBOL 方式で評価し、指定した小数桁で切り捨て、または `ROUNDED` を適用します。`scale` は必須で、整数を受け取る場合は `0` を指定します。 [対応モードと計算規則](docs/SPEC.md#105-cobol-固定小数点演算)
+
 CSV・fixed・RDW の入力定義は全列の名前・型を指定します。CSV の未引用の空フィールドは NULL、引用した空フィールドは空文字です。`output.fields` の部分指定では SQL の列順を保ったまま書式を設定できます。fixed / RDW は全物理項目を定義し、隙間は名前のない FILLER で明示します。24種類の型、文字コード、ビット列、日時パターン、NULL 表現を共通のレイアウトで処理します。
 
 ゾーン / パック10進数に加え、バイナリ整数型 `int-le` / `int-be` / `uint-le` / `uint-be` にも `scale` を指定できます。格納整数123は `scale: 2` で1.23、`scale: -3` で123000、`precision: 3, scale: 6` で0.000123となり、COBOL の `V` と両側の `P` に対応します。scale を指定したバイナリ整数は SQL で Decimal として扱い、指定を省略すれば従来の整数型になります。[設定例と桁数の規則](docs/SPEC.md#73-type-の一覧)を参照してください。

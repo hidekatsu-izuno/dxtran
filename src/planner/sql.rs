@@ -1,6 +1,10 @@
 //! Validate allowed SQL and tag multiset operations before DataFusion planning.
 use super::names::{self, INTERNAL_PREFIX};
-use crate::error::{Error, Result};
+use crate::{
+    config::Cobol,
+    error::{Error, Result},
+};
+use datafusion::prelude::SessionContext;
 use datafusion::sql::sqlparser::{
     ast::{
         ObjectName, Query, SetExpr, SetOperator, SetQuantifier, Statement, TableFactor, Visit,
@@ -123,7 +127,12 @@ pub fn references(sql: &str) -> Result<BTreeSet<String>> {
 }
 // DataFusion 55 lowers ALL set operations to semi/anti joins. Wrap each entire
 // operation so its marker identifies that node, regardless of operand qualifiers.
-pub(super) fn prepare_sql(sql: &str, sets: &mut BTreeMap<String, bool>) -> Result<String> {
+pub(super) fn prepare_sql(
+    ctx: &SessionContext,
+    sql: &str,
+    sets: &mut BTreeMap<String, bool>,
+    cobol: Option<Cobol>,
+) -> Result<String> {
     let initial_count = sets.len();
     struct Tags<'a> {
         sets: &'a mut BTreeMap<String, bool>,
@@ -174,6 +183,7 @@ pub(super) fn prepare_sql(sql: &str, sets: &mut BTreeMap<String, bool>) -> Resul
         }
     }
     let mut statements = parse_user_sql(sql)?;
+    let rewritten = super::cobol::rewrite(ctx, &mut statements, cobol.map(|c| c.mode))?;
     if let ControlFlow::Break(e) = VisitMut::visit(
         &mut statements,
         &mut Tags {
@@ -183,7 +193,7 @@ pub(super) fn prepare_sql(sql: &str, sets: &mut BTreeMap<String, bool>) -> Resul
     ) {
         return Err(Error::sql(e));
     }
-    Ok(if sets.len() == initial_count {
+    Ok(if !rewritten && sets.len() == initial_count {
         sql.to_owned()
     } else {
         statements[0].to_string()

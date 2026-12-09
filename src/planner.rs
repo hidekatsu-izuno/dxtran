@@ -1,3 +1,4 @@
+mod cobol;
 mod dependencies;
 mod hooks;
 mod names;
@@ -119,7 +120,8 @@ pub async fn plan(ctx: &SessionContext, job: &Job) -> Result<PlannedJob> {
                 before.push((snapshots[target].clone(), compiled));
             }
         }
-        let sql = prepare_sql(&p.sql, &mut sets)?;
+        let sql = prepare_sql(ctx, &p.sql, &mut sets, job.cobol)
+            .map_err(|e| e.context(format!("process {}", p.id)))?;
         let frame = ctx.sql(&sql).await.map_err(|e| {
             Error::from(e).context(format!(
                 "process {} {}",
@@ -177,7 +179,8 @@ pub async fn plan(ctx: &SessionContext, job: &Job) -> Result<PlannedJob> {
     }
     let mut outputs = vec![];
     for d in &job.output {
-        let sql = prepare_sql(d.sql.as_ref().unwrap(), &mut sets)?;
+        let sql = prepare_sql(ctx, d.sql.as_ref().unwrap(), &mut sets, job.cobol)
+            .map_err(|e| e.context(format!("output {}", d.id)))?;
         let frame = ctx.sql(&sql).await.map_err(|e| {
             Error::from(e).context(format!(
                 "output {} {}",

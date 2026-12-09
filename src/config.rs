@@ -669,6 +669,7 @@ pub struct Job {
     pub description: Option<String>,
     pub(crate) definition: Value,
     pub exit_codes: ExitCodes,
+    pub cobol: Option<Cobol>,
     pub params: BTreeMap<String, Param>,
     pub(crate) params_bound: bool,
     pub lua: Option<JobLua>,
@@ -678,6 +679,36 @@ pub struct Job {
     pub output: Vec<Dataset>,
     pub hashes: BTreeMap<PathBuf, String>,
     pub expanded_hash: String,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Cobol {
+    pub mode: CobolMode,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Hash)]
+pub enum CobolMode {
+    #[serde(rename = "standard-2002")]
+    Standard2002,
+    #[serde(rename = "ibm-compat")]
+    IbmCompat,
+    #[serde(rename = "ibm-extend")]
+    IbmExtend,
+    #[serde(rename = "fujitsu-18")]
+    Fujitsu18,
+    #[serde(rename = "fujitsu-31")]
+    Fujitsu31,
+}
+
+impl CobolMode {
+    pub(crate) fn result_precision(self) -> u8 {
+        match self {
+            Self::Standard2002 => 38,
+            Self::IbmCompat | Self::Fujitsu18 => 18,
+            Self::IbmExtend | Self::Fujitsu31 => 31,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -1103,12 +1134,19 @@ fn load_job(
         || m.keys().any(|k| {
             !matches!(
                 k.as_str(),
-                "description" | "exit_codes" | "params" | "lua" | "input" | "process" | "output"
+                "description"
+                    | "exit_codes"
+                    | "cobol"
+                    | "params"
+                    | "lua"
+                    | "input"
+                    | "process"
+                    | "output"
             )
         })
     {
         return Err(Error::config(
-            "job requires input and output; description, exit_codes, params, lua and process are optional and other keys are forbidden",
+            "job requires input and output; description, exit_codes, cobol, params, lua and process are optional and other keys are forbidden",
         )
         .context(&root.origin));
     }
@@ -1116,6 +1154,7 @@ fn load_job(
     let Kind::Mapping(m) = &root.kind else {
         unreachable!("job root was validated");
     };
+    let cobol = m.get("cobol").map(Node::decode).transpose()?;
     let lua = job_lua(m.get("lua"))?;
     let mut params: BTreeMap<String, Param> = m
         .get("params")
@@ -1192,6 +1231,7 @@ fn load_job(
         description,
         definition,
         exit_codes: exit_codes.clone(),
+        cobol,
         params,
         params_bound: false,
         lua,

@@ -31,6 +31,7 @@ icu_locale = "2"
 jtc-utils = "0.2"
 memchr = "2"
 mlua = { version = "0.12", features = ["luajit", "vendored", "serialize", "send"] }
+num-bigint = "0.5"
 parquet = { version = "60", default-features = false, features = ["arrow", "snap", "flate2-zlib-rs", "brotli", "lz4", "zstd"] }
 regex = "1"
 serde = { version = "1", features = ["derive"] }

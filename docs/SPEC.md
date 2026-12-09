@@ -64,7 +64,7 @@ process: []
 output: []
 ```
 
-- import 展開後の最上位で使えるキーは `input`、`process`、`output`、任意の `description` / `params` / `lua` / `exit_codes` とする。入出力・process は配列で、`input` と `output` は必須でそれぞれ1件以上、`process` は省略可能で0件以上とする。`process` の省略は `process: []` と同じ扱いとし、明示した NULL や配列以外の値はエラーとする。ジョブ直下の `lua` は共有変数と任意の開始・終了処理、`exit_codes` は14.1節の終了コード置換を指定するマップである。
+- import 展開後の最上位で使えるキーは `input`、`process`、`output`、任意の `description` / `params` / `lua` / `cobol` / `exit_codes` とする。入出力・process は配列で、`input` と `output` は必須でそれぞれ1件以上、`process` は省略可能で0件以上とする。`process` の省略は `process: []` と同じ扱いとし、明示した NULL や配列以外の値はエラーとする。ジョブ直下の `lua` は共有変数と任意の開始・終了処理、`cobol` は10.5節の演算モード、`exit_codes` は14.1節の終了コード置換を指定するマップである。
 - 各 output は `sql` を必須とする。`process` を省略した場合や `process: []` でも、`output.sql` に編集・結合・集計を書ける。単純な形式変換も `SELECT * FROM sales` 等の SQL で入力を指定する。
 - 項目定義は形式共通で input / output 直下の `fields` に置く。CSV の共通設定は `csv`、fixed のレコード設定は `fixed`、RDW の共通設定は `rdw` にまとめる。
 - 各定義に `id` を付ける。`input` と `process` の ID は同じ SQL テーブル名の名前空間を共有し、重複を禁止する。出力 ID は出力内で一意とする。
@@ -1550,6 +1550,36 @@ SELECT icu_decode(icu_trim(icu_encode('　日本　', 'cp932'), 'cp932', '　'),
 SELECT icu_decode(icu_rpad(icu_encode('日本', 'cp939'), 'cp939', 8, '　'), 'cp939');
 -- '日本　'（SO/SI 込みで8バイト）
 ```
+
+### 10.5 COBOL 固定小数点演算
+
+ジョブ直下の `cobol.mode` は、`process.sql` と `output.sql` で明示的に呼び出した `cobol_compute` / `cobol_compute_rounded` に適用する。いずれかの関数を使うジョブではモード指定が必須である。
+
+```yaml
+cobol:
+  mode: fujitsu-18
+```
+
+| モード | 中間結果 | 戻り値の全桁数 |
+|---|---|---:|
+| `standard-2002` | ISO COBOL 2002 の標準算術。有効数字32桁の10進値 | 38 |
+| `ibm-compat` | IBM Enterprise COBOL `ARITH(COMPAT)`。固定小数点で最大30桁 | 18 |
+| `ibm-extend` | IBM Enterprise COBOL `ARITH(EXTEND)`。固定小数点で最大31桁 | 31 |
+| `fujitsu-18` | 富士通 NetCOBOL 18桁互換演算モード。固定小数点で最大30桁 | 18 |
+| `fujitsu-31` | 富士通 NetCOBOL 31桁拡張演算モード。固定小数点で最大38桁 | 31 |
+
+```sql
+SELECT cobol_compute(1 / 6, 2) AS truncated,
+       cobol_compute_rounded(1 / 6, 2) AS rounded;
+-- fujitsu-18 では 0.16 と 0.17
+```
+
+- 第1引数は括弧、単項 `+` / `-`、`+` / `-` / `*` / `/` を使う固定小数点の算術式。数値リテラルは10進数として解析する。列や SQL 関数・明示 CAST から渡す値は整数または Decimal とする。SQL 関数や明示 CAST の内側は通常の SQL の規則で評価する。オペランドの桁数は SQL の整数型・Decimal 型、または数値リテラルから決める。COBOL の浮動小数点算術やべき乗は対象外。
+- 第2引数 `scale` は必須の整数リテラルで、受取項目の小数桁数を指定する。範囲は -38 からモードの戻り値の全桁数まで。`0` は整数、負の値は小数点より左側の桁への丸めまたは切り捨てを表す。IBM 拡張の `ROUNDED` では `scale = 31` は計画時エラー。戻り値は `Decimal128`。
+- `cobol_compute` は受取桁からあふれる小数部をゼロ方向に切り捨てる。`cobol_compute_rounded` は受取桁の最近接値へ、ちょうど中間の場合はゼロから遠い方向へ丸める。IBM・富士通方式では受取桁と丸め桁が中間結果の計算にも影響する。標準算術では各演算結果を有効数字32桁に丸め、`ROUNDED` のない受取処理では有効数字31桁へ丸めてから受取桁へ切り捨てる。
+- オペランドのいずれかが NULL の行は NULL。ゼロ除算や受取値の桁あふれは SQL 実行エラー。関数呼び出しの外側の SQL 演算や CAST は DataFusion の規則に従う。
+
+[JIS X 3002:2011 8.8.1.3 標準算術](https://kikakurui.com/x3/X3002-2011-01.html) [IBM 固定小数点データと中間結果](https://www.ibm.com/docs/ja/cobol-zos/6.4.0?topic=precision-fixed-point-data-intermediate-results) [富士通 演算モード](https://resources.global.fujitsu/software/manual/b1wd-3442/01z000/b1wd-3442-01z0.pdf#page=63) [富士通 中間結果](https://resources.global.fujitsu/software/manual/b1wd-3442/01z000/b1wd-3442-01z0.pdf#page=602)
 
 ## 11. output と順序の仕様
 
