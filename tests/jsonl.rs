@@ -1,4 +1,4 @@
-use serde_json::{Value, json};
+use sonic_rs::{Value, json};
 use std::{
     fs,
     io::Write,
@@ -62,7 +62,7 @@ fn typed_jsonl_round_trip_preserves_decimal_nulls_and_order_with_compression() {
         flate2::Compression::fast(),
     );
     input.write_all(concat!(
-        r#"{"enabled":true,"\u5099考":"日本\n語","amount":9007199254740993123456789.2500,"metadata":{"a":[1,null]},"ignored":42}"#, "\r\n",
+        r#"{"enabled":true,"\u5099考":"日本\n語\u000b\\uZZZZ","amount":9007199254740993123456789.2500,"metadata":{"a": [1e+400, null], "s": "\u0061"},"ignored":42}"#, "\r\n",
         r#"{"amount":-125e-2,"備考":"","enabled":false}"#, "\n",
         r#"{"amount":0e999999999999999999999,"備考":null,"metadata":null}"#,
     ).as_bytes()).unwrap();
@@ -77,16 +77,16 @@ fn typed_jsonl_round_trip_preserves_decimal_nulls_and_order_with_compression() {
     assert_eq!(lines.len(), 3);
     assert!(output.ends_with('\n'));
     assert!(lines[0].contains("\"amount\":9007199254740993123456789.2500"));
-    let first: Value = serde_json::from_str(lines[0]).unwrap();
-    assert_eq!(first["note"], "日本\n語");
-    assert_eq!(first["metadata"], r#"{"a":[1,null]}"#);
+    let first: Value = sonic_rs::from_str(lines[0]).unwrap();
+    assert_eq!(first["note"], "日本\n語\u{000b}\\uZZZZ");
+    assert_eq!(first["metadata"], r#"{"a": [1e+400, null], "s": "\u0061"}"#);
     assert_eq!(first["flags"], json!([true, null]));
-    let second: Value = serde_json::from_str(lines[1]).unwrap();
+    let second: Value = sonic_rs::from_str(lines[1]).unwrap();
     assert_eq!(
         second,
         json!({"amount": -1.25,"note":"","enabled":false,"metadata":null,"flags":[false,null]})
     );
-    let third: Value = serde_json::from_str(lines[2]).unwrap();
+    let third: Value = sonic_rs::from_str(lines[2]).unwrap();
     assert_eq!(
         third,
         json!({"amount":0.0,"note":null,"enabled":null,"metadata":null,"flags":[null,null]})
@@ -104,6 +104,15 @@ fn invalid_lines_report_the_record_and_preserve_existing_outputs() {
         (&b"\n"[..], "EOF"),
         (&b"[]"[..], "one JSON object"),
         (&b"{\"amount\":1,\"amount\":2}"[..], "duplicate JSON key"),
+        (
+            &br#"{"amount":1,"ignored":0,"\u0069gnored":1}"#[..],
+            "duplicate JSON key",
+        ),
+        (&br#"{"amount":1} {}"#[..], "trailing characters"),
+        (
+            &br#"{"amount":1,"ignored":["\uZZZZ"]}"#[..],
+            "Unicode escape",
+        ),
         (&b"{\"amount\":1e-5}"[..], "excess fractional digits"),
         (&b"{\"amount\":\"1\"}"[..], "column amount"),
         (&b"{}"[..], "NULL in non-nullable column"),

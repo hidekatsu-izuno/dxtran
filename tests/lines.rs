@@ -1,5 +1,5 @@
 use dxtran::{config::Dataset, encoding::TextEncoding, layout::RecordLayout};
-use serde_json::{Value, json};
+use sonic_rs::{Value, json};
 use std::{
     fs,
     io::{Read, Write},
@@ -243,7 +243,7 @@ fn invalid_options_and_binary_storage_are_configuration_errors() {
         invalid.push(config);
     }
     for config in invalid {
-        let dataset: Dataset = serde_json::from_value(config.clone()).unwrap();
+        let dataset: Dataset = sonic_rs::from_value(&config).unwrap();
         assert_eq!(
             RecordLayout::input(&dataset).unwrap_err().code,
             2,

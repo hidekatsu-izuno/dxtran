@@ -3,7 +3,7 @@ use crate::{
     config::{self, Job},
     error::Result,
 };
-use serde_json::Value;
+use sonic_rs::{JsonContainerTrait, JsonValueTrait, Value};
 use std::{fmt::Write, path::Path};
 
 /// Read a job and generate its Markdown documentation, without reading data or running Lua/SQL.
@@ -72,7 +72,7 @@ fn settings(out: &mut String, value: &Value, excluded: &[&str]) {
     };
     let entries: Vec<_> = map
         .iter()
-        .filter(|(key, _)| key.as_str() != "description" && !excluded.contains(&key.as_str()))
+        .filter(|(key, _)| *key != "description" && !excluded.contains(key))
         .collect();
     if entries.is_empty() {
         return;
@@ -98,7 +98,7 @@ fn checks(out: &mut String, value: &Value) {
         };
         let checks = checks
             .as_array()
-            .map(Vec::as_slice)
+            .map(|array| &array[..])
             .unwrap_or_else(|| std::slice::from_ref(checks));
         if checks.is_empty() {
             continue;
@@ -137,7 +137,7 @@ fn additional(field: &Value) -> String {
                 "nullable",
                 "fields",
             ]
-            .contains(&key.as_str())
+            .contains(key)
         })
         .map(|(key, value)| code(&format!("{key}: {}", display(value))))
         .collect();

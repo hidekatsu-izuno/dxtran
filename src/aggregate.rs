@@ -18,7 +18,7 @@ use datafusion::{
     },
 };
 use futures::StreamExt;
-use serde_json::json;
+use sonic_rs::json;
 use std::{
     io::{self, Write},
     ops::ControlFlow,

@@ -1,5 +1,5 @@
 use dxtran::encoding::TextEncoding;
-use serde_json::{Value, json};
+use sonic_rs::{JsonValueMutTrait, Value, json};
 use std::{
     fs,
     path::Path,
@@ -186,7 +186,7 @@ fn parallel_csv_keeps_order_wide_chunks_and_compressed_bytes() {
         readback["output"][0]
             .as_object_mut()
             .unwrap()
-            .remove("compression");
+            .remove(&"compression");
         let result = run_with(dir.path(), &readback, 4, "256MiB");
         assert!(
             result.status.success(),
@@ -198,7 +198,7 @@ fn parallel_csv_keeps_order_wide_chunks_and_compressed_bytes() {
     config["output"][0]
         .as_object_mut()
         .unwrap()
-        .remove("compression");
+        .remove(&"compression");
     config["output"][0]["sql"] = json!("SELECT * FROM data ORDER BY n % 7 LIMIT 9000 OFFSET 8000");
     let mut order: Vec<usize> = (0..records.len()).collect();
     order.sort_by_key(|n| n % 7);

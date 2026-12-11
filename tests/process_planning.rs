@@ -1,4 +1,4 @@
-use serde_json::json;
+use sonic_rs::{JsonValueMutTrait, json};
 use std::{fs, process::Command};
 
 #[tokio::test]

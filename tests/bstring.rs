@@ -4,12 +4,12 @@ use dxtran::{
     encoding::TextEncoding,
     field::{CompiledField, Direction, FieldType},
 };
-use serde_json::{Value, json};
+use sonic_rs::{JsonContainerTrait, JsonValueMutTrait, Value, json};
 use std::{fs, process::Command};
 
 fn compile(spec: Value, format: Format, direction: Direction, encoding: &str) -> CompiledField {
     CompiledField::compile(
-        serde_json::from_value(spec).unwrap(),
+        sonic_rs::from_value(&spec).unwrap(),
         format,
         direction,
         0,
@@ -181,8 +181,7 @@ fn rdw_variable_bstrings_and_null_rules_do_not_decode_payload() {
 #[test]
 fn renamed_space_char_is_validated_and_works_in_csv() {
     assert!(
-        serde_json::from_value::<Field>(json!({"name":"code", "length":4, "pad_char":" "}))
-            .is_err()
+        sonic_rs::from_value::<Field>(&json!({"name":"code", "length":4, "pad_char":" "})).is_err()
     );
     for options in [
         json!({"space_char":""}),
@@ -193,10 +192,10 @@ fn renamed_space_char_is_validated_and_works_in_csv() {
         let mut spec = json!({"name":"code", "type":"bstring", "length":4});
         spec.as_object_mut()
             .unwrap()
-            .extend(options.as_object().unwrap().clone());
+            .extend(options.as_object().unwrap());
         assert!(
             CompiledField::compile(
-                serde_json::from_value(spec).unwrap(),
+                sonic_rs::from_value(&spec).unwrap(),
                 Format::Fixed,
                 Direction::Input,
                 0,

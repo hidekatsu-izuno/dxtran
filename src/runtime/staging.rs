@@ -8,7 +8,7 @@ use crate::{
 };
 use datafusion::prelude::SessionContext;
 use futures::StreamExt;
-use serde_json::json;
+use sonic_rs::json;
 use std::{
     fs,
     path::{Path, PathBuf},

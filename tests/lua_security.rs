@@ -1,5 +1,5 @@
 //! Permission must be checked before evaluating any operator-supplied Lua file.
-use serde_json::{Value, json};
+use sonic_rs::{Value, json};
 use std::{
     fs,
     path::Path,
@@ -116,7 +116,7 @@ fn library_entrypoints_also_require_explicit_authorization() {
     let dir = setup(MARKER.as_bytes());
     let mut input = source();
     input["path"] = json!(dir.path().join("plugin.lua"));
-    let mut input: Dataset = serde_json::from_value(input).unwrap();
+    let mut input: Dataset = sonic_rs::from_value(&input).unwrap();
     let layout = RecordLayout::input(&input).unwrap();
     assert_eq!(InputReader::open(&input, &layout).err().unwrap().code, 2);
     assert!(!dir.path().join("executed").exists());

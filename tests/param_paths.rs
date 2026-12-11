@@ -1,4 +1,4 @@
-use serde_json::{Value, json};
+use sonic_rs::{JsonValueMutTrait, Value, json};
 use std::{
     fs,
     path::Path,
@@ -151,7 +151,7 @@ fn escaping_and_parameter_values_are_not_expanded_recursively() {
         fs::read_to_string(root.join("result_${literal}_${not_declared}.csv")).unwrap(),
         "marker\n$leaf\n"
     );
-    config.as_object_mut().unwrap().remove("params");
+    config.as_object_mut().unwrap().remove(&"params");
     config["input"][0]["path"] = json!(r"\${not_declared}.csv");
     config["output"][0]["path"] = json!(r"$ordinary_\${literal}.csv");
     success(invoke(&save(root, &config), root, "run", &[]));
@@ -231,7 +231,7 @@ fn collision_checks_and_expanded_hashes_use_the_resolved_paths() {
         "value\na\n"
     );
 
-    config.as_object_mut().unwrap().remove("params");
+    config.as_object_mut().unwrap().remove(&"params");
     let path = save(root, &config);
     let mut hashes = Vec::new();
     for cwd in [root.join("a"), root.join("b")] {
@@ -248,7 +248,7 @@ fn collision_checks_and_expanded_hashes_use_the_resolved_paths() {
         ));
         let event = String::from_utf8_lossy(&output.stderr)
             .lines()
-            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .filter_map(|line| sonic_rs::from_str::<Value>(line).ok())
             .find(|event| event["event"] == "start")
             .unwrap();
         hashes.push(event["expanded_hash"].clone());

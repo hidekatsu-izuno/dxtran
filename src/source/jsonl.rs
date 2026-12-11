@@ -9,14 +9,19 @@ use serde::{
     Deserialize, Deserializer,
     de::{self, MapAccess, Visitor},
 };
-use serde_json::value::RawValue;
+use sonic_rs::{JsonValueTrait, LazyValue};
 use std::{
-    collections::BTreeMap,
+    borrow::Cow,
+    collections::{BTreeMap, btree_map::Entry},
     fmt,
     io::{BufRead, Read},
 };
 
-struct Object<'a>(BTreeMap<String, &'a RawValue>);
+struct Object<'a>(BTreeMap<Cow<'a, str>, LazyValue<'a>>);
+
+#[derive(Deserialize)]
+#[serde(transparent)]
+struct Key<'a>(#[serde(borrow)] Cow<'a, str>);
 
 impl<'de> Deserialize<'de> for Object<'de> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
@@ -33,12 +38,12 @@ impl<'de> Deserialize<'de> for Object<'de> {
                 mut map: A,
             ) -> std::result::Result<Self::Value, A::Error> {
                 let mut fields = BTreeMap::new();
-                while let Some((key, value)) = map.next_entry::<String, &RawValue>()? {
+                while let Some((Key(key), value)) = map.next_entry::<Key<'de>, LazyValue<'de>>()? {
                     match fields.entry(key) {
-                        std::collections::btree_map::Entry::Vacant(entry) => {
+                        Entry::Vacant(entry) => {
                             entry.insert(value);
                         }
-                        std::collections::btree_map::Entry::Occupied(entry) => {
+                        Entry::Occupied(entry) => {
                             return Err(de::Error::custom(format!(
                                 "duplicate JSON key {:?}",
                                 entry.key()
@@ -51,6 +56,27 @@ impl<'de> Deserialize<'de> for Object<'de> {
         }
         deserializer.deserialize_map(ObjectVisitor)
     }
+}
+
+// Sonic's lazy validation skips over the four hex digits in Unicode escapes.
+fn validate_unicode_escapes(line: &[u8]) -> Result<()> {
+    let mut escapes = memchr::memchr_iter(b'\\', line);
+    while let Some(index) = escapes.next() {
+        match line.get(index + 1) {
+            Some(b'\\') => {
+                escapes.next();
+            }
+            Some(b'u')
+                if !line
+                    .get(index + 2..index + 6)
+                    .is_some_and(|digits| digits.iter().all(u8::is_ascii_hexdigit)) =>
+            {
+                return Err(Error::input("invalid JSON Unicode escape"));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn read_record(
@@ -70,18 +96,18 @@ pub(super) fn read_record(
     if bytes > MAX_RECORD {
         return Err(Error::input("JSONL record exceeds 16 MiB"));
     }
-    let line = std::str::from_utf8(line).map_err(|e| Error::input(e.to_string()))?;
-    let Object(object) = serde_json::from_str(line).map_err(|e| Error::input(e.to_string()))?;
+    // LazyValue can access raw strings before from_slice finishes validating UTF-8.
+    let line = simdutf8::basic::from_utf8(line).map_err(|_| Error::input("invalid UTF-8"))?;
+    validate_unicode_escapes(line.as_bytes())?;
+    let Object(object) = sonic_rs::from_str(line).map_err(|e| Error::input(e.to_string()))?;
     record.text.clear();
     record.ends.clear();
     for field in fields {
         let name = field.spec.name.as_deref().unwrap();
         let key = field.spec.source_name.as_deref().unwrap_or(name);
-        let value = object
-            .get(key)
-            .map(|value| value.get())
-            .filter(|value| *value != "null");
-        if let Some(raw) = value {
+        let value = object.get(key).filter(|value| !value.is_null());
+        if let Some(value) = value {
+            let raw = value.as_raw_str();
             if field.spec.kind.as_deref() == Some("json") {
                 record.text.push_str(raw);
             } else {
@@ -104,10 +130,10 @@ pub(super) fn read_record(
                             .context(format!("column {name}")));
                     }
                     _ => {
-                        let text: String = serde_json::from_str(raw).map_err(|_| {
+                        let text = value.as_str().ok_or_else(|| {
                             Error::input("expected a JSON string").context(format!("column {name}"))
                         })?;
-                        record.text.push_str(&text);
+                        record.text.push_str(text);
                     }
                 }
             }

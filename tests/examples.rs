@@ -98,7 +98,7 @@ fn assert_bytes(actual: &Path, expected: &Path, context: &str) {
 fn examples_match_independent_expected_bytes() {
     let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples");
     let cases: Vec<Case> =
-        serde_json::from_slice(&fs::read(source.join("manifest.json")).unwrap()).unwrap();
+        sonic_rs::from_slice(&fs::read(source.join("manifest.json")).unwrap()).unwrap();
     assert!(!cases.is_empty());
     for threads in [1, 4] {
         let temporary = tempfile::tempdir().unwrap();

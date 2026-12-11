@@ -4,7 +4,7 @@ use dxtran::{
     encoding::TextEncoding,
     field::{CompiledField, FieldType},
 };
-use serde_json::json;
+use sonic_rs::json;
 
 #[test]
 fn decimal_codecs_preserve_sign_precision_and_zero_padding() {
@@ -32,7 +32,7 @@ fn decimal_codecs_preserve_sign_precision_and_zero_padding() {
                     spec["zone"] = json!(if ascii { "ascii" } else { "ebcdic" });
                 }
                 let f = CompiledField::compile(
-                    serde_json::from_value(spec).unwrap(),
+                    sonic_rs::from_value(&spec).unwrap(),
                     Format::Fixed,
                     dxtran::field::Direction::Output,
                     0,
@@ -123,7 +123,7 @@ fn decimal_codecs_preserve_sign_precision_and_zero_padding() {
 fn packed_accepts_only_specified_signs() {
     for kind in ["packed", "upacked"] {
         let f = CompiledField::compile(
-            serde_json::from_value(json!({"name":"n","type":kind,"length":2})).unwrap(),
+            sonic_rs::from_value(&json!({"name":"n","type":kind,"length":2})).unwrap(),
             Format::Fixed,
             dxtran::field::Direction::Input,
             0,
@@ -192,7 +192,7 @@ fn all_23_types_have_independent_expected_bytes_and_null_defaults() {
         if kind == "bits" {
             raw["bits"] = json!([{"name":"first","bit":0},{"name":"last","bit":15}]);
         }
-        let field: Field = serde_json::from_value(raw).unwrap();
+        let field: Field = sonic_rs::from_value(&raw).unwrap();
         let f = CompiledField::compile(
             field,
             Format::Fixed,
@@ -235,7 +235,7 @@ fn all_23_types_have_independent_expected_bytes_and_null_defaults() {
 
 #[test]
 fn null_regex_is_full_match_and_precedes_decimal_conversion() {
-    let field:Field=serde_json::from_value(json!({"name":"amount","type":"decimal","precision":6,"scale":2,"length":8,"nullable":true,"null_if":["N/A"],"null_if_pattern":"NULL[0-9]+"})).unwrap();
+    let field:Field=sonic_rs::from_value(&json!({"name":"amount","type":"decimal","precision":6,"scale":2,"length":8,"nullable":true,"null_if":["N/A"],"null_if_pattern":"NULL[0-9]+"})).unwrap();
     let f = CompiledField::compile(
         field,
         Format::Fixed,
@@ -255,7 +255,7 @@ fn null_regex_is_full_match_and_precedes_decimal_conversion() {
 #[test]
 fn large_bits_region_and_mixed_null_defaults() {
     for order in ["msb0", "lsb0"] {
-        let field:Field=serde_json::from_value(json!({"name":"flags","type":"bits","length":10,"bit_order":order,"bits":[{"name":"a","bit":0},{"name":"b","bit":7},{"name":"c","bit":8},{"name":"d","bit":79}]})).unwrap();
+        let field:Field=sonic_rs::from_value(&json!({"name":"flags","type":"bits","length":10,"bit_order":order,"bits":[{"name":"a","bit":0},{"name":"b","bit":7},{"name":"c","bit":8},{"name":"d","bit":79}]})).unwrap();
         let f = CompiledField::compile(
             field,
             Format::Fixed,
@@ -288,8 +288,7 @@ fn multibyte_pad_cannot_split_characters() {
         ("utf-16be", 8, "0041300030003000"),
     ] {
         let field: Field =
-            serde_json::from_value(json!({"name":"name","length":width,"space_char":"　"}))
-                .unwrap();
+            sonic_rs::from_value(&json!({"name":"name","length":width,"space_char":"　"})).unwrap();
         let f = CompiledField::compile(
             field,
             Format::Fixed,
@@ -333,7 +332,7 @@ fn encoded_padding_preserves_alignment_and_shift_boundaries() {
             let expected = encoding
                 .encode(&format!("{value}{}", pad.repeat(count)))
                 .unwrap();
-            let field: Field = serde_json::from_value(json!({
+            let field: Field = sonic_rs::from_value(&json!({
                 "name":"text", "length":expected.len(), "space_char":pad
             }))
             .unwrap();
@@ -358,7 +357,7 @@ fn encoded_padding_preserves_alignment_and_shift_boundaries() {
     ] {
         let encoding = TextEncoding::resolve(label).unwrap();
         let expected = encoding.encode(&format!("{pad}{pad}-12")).unwrap();
-        let field: Field = serde_json::from_value(json!({
+        let field: Field = sonic_rs::from_value(&json!({
             "name":"amount", "type":"decimal", "precision":2,
             "length":expected.len(), "space_char":pad
         }))
@@ -385,7 +384,7 @@ fn padding_rejects_space_char_requiring_shift_sequences() {
     for label in ["cp930", "cp939", "iso-2022-jp"] {
         let encoding = TextEncoding::resolve(label).unwrap();
         let expected = encoding.encode("日本").unwrap();
-        let field: Field = serde_json::from_value(json!({
+        let field: Field = sonic_rs::from_value(&json!({
             "name":"text", "length":expected.len(), "space_char":"　"
         }))
         .unwrap();

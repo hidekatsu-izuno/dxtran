@@ -1,5 +1,5 @@
 use dxtran::encoding::TextEncoding;
-use serde_json::{Value, json};
+use sonic_rs::{Value, json};
 use std::{
     fs,
     path::Path,
@@ -138,7 +138,7 @@ fn physical_legacy_fields_preserve_padding_shift_boundaries_and_binary_data() {
                 let logs: Vec<Value> = String::from_utf8(result.stderr)
                     .unwrap()
                     .lines()
-                    .map(|line| serde_json::from_str(line).unwrap())
+                    .map(|line| sonic_rs::from_str(line).unwrap())
                     .collect();
                 let log = logs
                     .iter()

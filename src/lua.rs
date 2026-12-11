@@ -67,7 +67,7 @@ pub(crate) fn load(d: &Dataset) -> mlua::Result<Plugin> {
 
 pub(super) fn options(
     lua: &Lua,
-    values: &BTreeMap<String, serde_json::Value>,
+    values: &BTreeMap<String, sonic_rs::Value>,
 ) -> mlua::Result<Table> {
     let Value::Table(options) = lua.to_value(values)? else {
         unreachable!()

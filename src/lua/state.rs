@@ -328,7 +328,7 @@ impl Drop for Guard {
         {
             eprintln!(
                 "{}",
-                serde_json::json!({"event":"job_lua_cleanup_error", "message":error.message})
+                sonic_rs::json!({"event":"job_lua_cleanup_error", "message":error.message})
             );
         }
     }

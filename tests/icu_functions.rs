@@ -185,7 +185,7 @@ fn cli_registers_functions_for_queries_checks_and_layout_conditions() {
         "wareki,clock\nR08/10/28,13:02:03\n",
     )
     .unwrap();
-    let job = serde_json::json!({
+    let job = sonic_rs::json!({
         "input": [{"id": "dates", "path": "input.csv", "format": "csv", "encoding": "utf-8",
             "fields": [{"name": "wareki"}, {"name": "clock"}],
             "check": {"when": "icu_to_date(wareki, 'GGGGGyy/MM/dd', 'ja-JP-u-ca-japanese') <> DATE '2026-10-28'", "level": "error", "message": "unexpected date"}}],

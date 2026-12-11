@@ -1,4 +1,4 @@
-use serde_json::{Value, json};
+use sonic_rs::{JsonValueMutTrait, JsonValueTrait, Value, json};
 use std::{
     fs,
     path::Path,
@@ -25,7 +25,7 @@ fn ok(o: Output) -> Output {
 fn write_job(dir: &Path, input: Value, process: Value, output: Value) {
     fs::write(
         dir.join("job.yml"),
-        serde_json::to_vec(&json!({"input":input,"process":process,"output":output})).unwrap(),
+        sonic_rs::to_vec(&json!({"input":input,"process":process,"output":output})).unwrap(),
     )
     .unwrap();
 }
@@ -42,9 +42,9 @@ fn optional_paths_work_in_all_commands_from_the_current_directory() {
     fs::create_dir(&config).unwrap();
     fs::write(d.path().join("sales = 売上.csv"), "value\nfirst\nsecond\n").unwrap();
     let mut input = csv("sales", "unused.csv", json!([{"name":"value"}]));
-    input.as_object_mut().unwrap().remove("path");
+    input.as_object_mut().unwrap().remove(&"path");
     let mut output = out("SELECT * FROM sales", "unused.csv");
-    output.as_object_mut().unwrap().remove("path");
+    output.as_object_mut().unwrap().remove(&"path");
     write_job(&config, json!([input]), json!([]), json!([output]));
     for command in ["check", "explain", "run"] {
         let mut child = Command::new(env!("CARGO_BIN_EXE_dxt"));
@@ -165,8 +165,8 @@ fn cli_path_errors_are_configuration_errors_without_outputs() {
     }
     for section in ["input", "output"] {
         let mut job = json!({"input": [input.clone()], "output": [output.clone()]});
-        job[section][0].as_object_mut().unwrap().remove("path");
-        fs::write(d.path().join("job.yml"), serde_json::to_vec(&job).unwrap()).unwrap();
+        job[section][0].as_object_mut().unwrap().remove(&"path");
+        fs::write(d.path().join("job.yml"), sonic_rs::to_vec(&job).unwrap()).unwrap();
         let result = invoke(d.path(), "check", &[]);
         let id = if section == "input" { "data" } else { "result" };
         assert_eq!(result.status.code(), Some(2));
@@ -620,7 +620,7 @@ fn input_larger_than_pool_and_external_sort() {
     let log = String::from_utf8(o.stderr).unwrap();
     let metrics: Value = log
         .lines()
-        .map(|s| serde_json::from_str::<Value>(s).unwrap())
+        .map(|s| sonic_rs::from_str::<Value>(s).unwrap())
         .find(|v| v["event"] == "output_staged")
         .unwrap();
     assert!(metrics["spill_count"].as_u64().unwrap() > 0, "{metrics}");

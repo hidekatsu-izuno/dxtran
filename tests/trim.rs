@@ -4,12 +4,12 @@ use dxtran::{
     encoding::TextEncoding,
     field::{CompiledField, Direction},
 };
-use serde_json::{Value, json};
+use sonic_rs::{Value, json};
 use std::{fs, path::Path, process::Command};
 
 fn field(spec: Value, format: Format, direction: Direction, encoding: &str) -> CompiledField {
     CompiledField::compile(
-        serde_json::from_value(spec).unwrap(),
+        sonic_rs::from_value(&spec).unwrap(),
         format,
         direction,
         0,
@@ -271,7 +271,7 @@ fn invalid_trim_values_and_binary_trim_are_configuration_errors() {
         json!("center"),
         json!([]),
     ] {
-        let spec = serde_json::from_value(json!({"name":"text", "trim":trim}));
+        let spec = sonic_rs::from_value(&json!({"name":"text", "trim":trim}));
         let result = spec.map_err(|e| e.to_string()).and_then(|spec| {
             CompiledField::compile(
                 spec,
@@ -293,7 +293,7 @@ fn invalid_trim_values_and_binary_trim_are_configuration_errors() {
             spec["length"] = json!(2);
         }
         let error = CompiledField::compile(
-            serde_json::from_value(spec).unwrap(),
+            sonic_rs::from_value(&spec).unwrap(),
             format,
             Direction::Input,
             0,

@@ -1,4 +1,4 @@
-use serde_json::{Value, json};
+use sonic_rs::{JsonValueMutTrait, JsonValueTrait, Value, json};
 use std::{
     fs,
     path::Path,
@@ -263,7 +263,7 @@ fn declared_types_convert_cli_strings_before_sql_and_checks() {
     );
 
     // FALSE is a Boolean value, rather than a nonempty string used as a condition.
-    config["input"][0].as_object_mut().unwrap().remove("check");
+    config["input"][0].as_object_mut().unwrap().remove(&"check");
     let mut args = args;
     *args.last_mut().unwrap() = "enabled=false";
     success(&invoke(dir.path(), &config, "run", &args));
@@ -295,7 +295,7 @@ fn declared_types_convert_sql_defaults_and_keep_typed_nulls() {
         "label,amount,day,clock,stamp,enabled\n42,3,2026-11-07,12:34:56.000000,2026-11-07T12:34:56.000000Z,true\n"
     );
 
-    for param in config["params"].as_object_mut().unwrap().values_mut() {
+    for (_, param) in config["params"].as_object_mut().unwrap() {
         param["default"] = json!("NULL");
     }
     config["output"][0]["sql"] = json!(
@@ -513,7 +513,7 @@ fn braced_bind_values_preserve_sql_strings_comments_and_quoted_identifiers() {
     );
 
     // SQL literal text is independent of the declared parameter namespace.
-    config.as_object_mut().unwrap().remove("params");
+    config.as_object_mut().unwrap().remove(&"params");
     config["output"][0]["sql"] = json!("SELECT '${unknown}' AS value FROM data -- ${unclosed");
     success(&invoke(dir.path(), &config, "run", &[]));
     assert_eq!(

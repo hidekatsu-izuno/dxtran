@@ -251,7 +251,7 @@ fn publish_prepared(job: &Job, prepared: Vec<PreparedOutput<'_>>) -> Result<()> 
 mod tests {
     use super::*;
     fn two_outputs(dir: &Path) -> Job {
-        let config = serde_json::json!({"input":[{"id":"data","format":"csv","encoding":"utf-8","path":"in.csv","fields":[{"name":"value"}]}],"output":[{"id":"first","format":"csv","encoding":"utf-8","sql":"SELECT value FROM data","path":"first.csv","mode":"overwrite"},{"id":"second","format":"csv","encoding":"utf-8","sql":"SELECT value FROM data","path":"second.csv","mode":"overwrite"}]});
+        let config = sonic_rs::json!({"input":[{"id":"data","format":"csv","encoding":"utf-8","path":"in.csv","fields":[{"name":"value"}]}],"output":[{"id":"first","format":"csv","encoding":"utf-8","sql":"SELECT value FROM data","path":"first.csv","mode":"overwrite"},{"id":"second","format":"csv","encoding":"utf-8","sql":"SELECT value FROM data","path":"second.csv","mode":"overwrite"}]});
         let jobfile = dir.join("job.yml");
         fs::write(&jobfile, config.to_string()).unwrap();
         crate::config::load(&jobfile).unwrap()
@@ -311,7 +311,7 @@ mod tests {
             "return {open_writer=function() error('must not open writer') end}",
         )
         .unwrap();
-        let config = serde_json::json!({"input":[{"id":"data","format":"csv","path":"in.csv","encoding":"utf-8","fields":[{"name":"value"}]}],"output":[{"id":"external","format":"lua","path":"writer.lua","sql":"SELECT value FROM data"},{"id":"file","format":"csv","path":"blocked.csv","mode":"overwrite","encoding":"utf-8","sql":"SELECT value FROM data"}]});
+        let config = sonic_rs::json!({"input":[{"id":"data","format":"csv","path":"in.csv","encoding":"utf-8","fields":[{"name":"value"}]}],"output":[{"id":"external","format":"lua","path":"writer.lua","sql":"SELECT value FROM data"},{"id":"file","format":"csv","path":"blocked.csv","mode":"overwrite","encoding":"utf-8","sql":"SELECT value FROM data"}]});
         fs::write(dir.path().join("job.yml"), config.to_string()).unwrap();
         let mut job = crate::config::load(&dir.path().join("job.yml")).unwrap();
         job.allow_unsafe_lua();

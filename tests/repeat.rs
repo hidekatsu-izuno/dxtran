@@ -1,4 +1,4 @@
-use serde_json::{Value, json};
+use sonic_rs::{JsonValueMutTrait, Value, json};
 use std::{
     fs,
     path::Path,
@@ -153,7 +153,10 @@ fn fixed_reserves_maximum_extent_and_rdw_stores_only_actual_items() {
     fs::write(dir.path().join("in.dat"), bytes).unwrap();
     let mut config = job("fixed", variable_fields());
     config["output"][0]["format"] = json!("rdw");
-    config["output"][0].as_object_mut().unwrap().remove("fixed");
+    config["output"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove(&"fixed");
     ok(invoke(dir.path(), &config, "run", 4));
     assert_eq!(
         fs::read(dir.path().join("out.dat")).unwrap(),
@@ -161,7 +164,7 @@ fn fixed_reserves_maximum_extent_and_rdw_stores_only_actual_items() {
     );
     fs::copy(dir.path().join("out.dat"), dir.path().join("in.dat")).unwrap();
     config["input"][0]["format"] = json!("rdw");
-    config["input"][0].as_object_mut().unwrap().remove("fixed");
+    config["input"][0].as_object_mut().unwrap().remove(&"fixed");
     config["output"][0]["format"] = json!("fixed");
     config["output"][0]["fixed"] = json!({"record_length":11,"record_separator":"none"});
     ok(invoke(dir.path(), &config, "run", 4));
@@ -274,11 +277,11 @@ fn input_count_and_body_errors_include_record_and_field_context() {
     config["input"][0]["fields"][0]
         .as_object_mut()
         .unwrap()
-        .remove("nullable");
+        .remove(&"nullable");
     config["input"][0]["fields"][0]
         .as_object_mut()
         .unwrap()
-        .remove("null_bytes");
+        .remove(&"null_bytes");
     config["input"][0]["fields"][0]["type"] = json!("int-be");
     failed(
         invoke(dir.path(), &config, "check", 1),

@@ -1,6 +1,6 @@
 use datafusion::{arrow::datatypes::Schema, common::ScalarValue};
 use dxtran::{config::Dataset, layout::RecordLayout, source::InputReader};
-use serde_json::{Value, json};
+use sonic_rs::{Value, json};
 use std::{
     fs,
     path::Path,
@@ -22,7 +22,7 @@ fn physical(fields: Value, format: &str) -> Dataset {
     if format == "fixed" {
         value["fixed"] = json!({"record_separator":"none"});
     }
-    serde_json::from_value(value).unwrap()
+    sonic_rs::from_value(&value).unwrap()
 }
 fn invoke(dir: &Path, command: &str, scan: bool, threads: usize) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_dxt"));

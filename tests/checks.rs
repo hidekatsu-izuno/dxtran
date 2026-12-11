@@ -3,7 +3,7 @@ use datafusion::arrow::{
     datatypes::{DataType, Field, Schema},
     record_batch::RecordBatch,
 };
-use serde_json::{Value, json};
+use sonic_rs::{JsonValueTrait, Value, json};
 use std::{
     fs::{self, File},
     path::Path,
@@ -64,7 +64,7 @@ fn ok(output: Output) -> Output {
 fn events(bytes: &[u8]) -> Vec<Value> {
     String::from_utf8_lossy(bytes)
         .lines()
-        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter_map(|line| sonic_rs::from_str::<Value>(line).ok())
         .filter(|v| v["event"] == "check")
         .collect()
 }

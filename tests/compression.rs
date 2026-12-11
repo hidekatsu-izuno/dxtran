@@ -1,5 +1,5 @@
 use dxtran::encoding::TextEncoding;
-use serde_json::{Value, json};
+use sonic_rs::{JsonValueMutTrait, Value, json};
 use std::{
     fs,
     io::{Read, Write},
@@ -100,7 +100,7 @@ fn compressed_csv_preserves_encoding_nulls_and_concatenated_members() {
             let mut config = job(json!({"format":"csv","encoding":encoding,
                 "csv":{"line_ending":"crlf"},"fields":[{"name":"text","nullable":true},
                     {"name":"amount","type":"decimal","precision":8,"scale":2}]}));
-            config["input"][0].as_object_mut().unwrap().remove("csv");
+            config["input"][0].as_object_mut().unwrap().remove(&"csv");
             config["input"][0]["compression"] = json!(input_codec);
             let scanned = ok(invoke(dir.path(), &config, "check", true, 4));
             assert!(String::from_utf8_lossy(&scanned.stdout).contains("3 records scanned"));
@@ -161,7 +161,7 @@ fn compressed_physical_records_keep_order_across_parallel_output_batches() {
             config["output"][0]
                 .as_object_mut()
                 .unwrap()
-                .remove("compression");
+                .remove(&"compression");
             config["output"][0]["sql"] =
                 json!("SELECT * FROM data ORDER BY n % 7 LIMIT 9000 OFFSET 8000");
             let stride = if format == "fixed" { 18 } else { 20 };

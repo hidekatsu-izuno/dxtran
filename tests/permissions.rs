@@ -16,7 +16,7 @@ fn private_staging_and_output_permissions_under_each_umask() {
         let root = tempfile::tempdir().unwrap();
         let temp = root.path().join("new-temp").join("nested");
         fs::write(root.path().join("in.csv"), b"value\nnew\n").unwrap();
-        let job = serde_json::json!({"input":[{"id":"data","format":"csv","encoding":"utf-8","path":"in.csv","fields":[{"name":"value"}]}],"output":[{"id":"result","format":"csv","encoding":"utf-8","sql":"SELECT * FROM data","path":"out.csv","mode":"overwrite"}]});
+        let job = sonic_rs::json!({"input":[{"id":"data","format":"csv","encoding":"utf-8","path":"in.csv","fields":[{"name":"value"}]}],"output":[{"id":"result","format":"csv","encoding":"utf-8","sql":"SELECT * FROM data","path":"out.csv","mode":"overwrite"}]});
         let jobfile = root.path().join("job.yml");
         fs::write(&jobfile, job.to_string()).unwrap();
         let dest = root.path().join("out.csv");

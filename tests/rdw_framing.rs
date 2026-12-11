@@ -1,5 +1,5 @@
 use dxtran::{config::Dataset, encoding::TextEncoding, layout::RecordLayout};
-use serde_json::{Value, json};
+use sonic_rs::{JsonValueTrait, Value, json};
 use std::{
     fs,
     io::{Read, Write},
@@ -118,7 +118,7 @@ fn reassembly_precedes_character_decoding_and_packed_field_conversion() {
         for message in ["input-logical", "output-logical"] {
             let count = String::from_utf8_lossy(&output.stdout)
                 .lines()
-                .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+                .filter_map(|line| sonic_rs::from_str::<Value>(line).ok())
                 .filter(|event| event.get("message") == Some(&json!(message)))
                 .count();
             assert_eq!(count, 1);
@@ -172,7 +172,7 @@ fn blocks_survive_batch_boundaries_and_checks_count_logical_records() {
         let output = ok(invoke(dir.path(), &config, "run", 4));
         let messages: Vec<Value> = String::from_utf8_lossy(&output.stderr)
             .lines()
-            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .filter_map(|line| sonic_rs::from_str::<Value>(line).ok())
             .filter(|event| event.get("message") == Some(&json!("once")))
             .collect();
         assert_eq!(messages.len(), 1);
@@ -304,7 +304,7 @@ fn spanned_records_can_exceed_the_16_bit_header_length() {
         let bytes = fs::read(dir.path().join("out.dat")).unwrap();
         let path = dir.path().join("readback.dat");
         fs::write(&path, bytes).unwrap();
-        let mut dataset: Dataset = serde_json::from_value(config["output"][0].clone()).unwrap();
+        let mut dataset: Dataset = sonic_rs::from_value(&config["output"][0]).unwrap();
         dataset.path = path;
         let layout = RecordLayout::input(&dataset).unwrap();
         let mut reader = dxtran::source::InputReader::open(&dataset, &layout).unwrap();
@@ -325,7 +325,7 @@ fn invalid_boolean_types_limits_and_unknown_keys_are_rejected() {
         json!({"bwd":true}),
     ] {
         let value = json!({"id":"data","format":"rdw","path":"unused","encoding":"utf-8","rdw":options,"fields":binary_fields()});
-        assert!(serde_json::from_value::<Dataset>(value).is_err());
+        assert!(sonic_rs::from_value::<Dataset>(&value).is_err());
     }
     for options in [
         json!({"max_block_length":7}),
@@ -335,7 +335,7 @@ fn invalid_boolean_types_limits_and_unknown_keys_are_rejected() {
         json!({"spanned":true,"max_record_length":4}),
         json!({"spanned":true,"max_record_length":16777221}),
     ] {
-        let dataset: Dataset = serde_json::from_value(json!({"id":"data","format":"rdw","path":"unused","encoding":"utf-8","rdw":options,"fields":binary_fields()})).unwrap();
+        let dataset: Dataset = sonic_rs::from_value(&json!({"id":"data","format":"rdw","path":"unused","encoding":"utf-8","rdw":options,"fields":binary_fields()})).unwrap();
         assert_eq!(RecordLayout::input(&dataset).unwrap_err().code, 2);
     }
 }

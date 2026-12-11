@@ -4,12 +4,12 @@ use dxtran::{
     encoding::TextEncoding,
     field::{CompiledField, Direction, decimal_text, parse_decimal},
 };
-use serde_json::{Value, json};
+use sonic_rs::{Value, json};
 use std::{fs, path::Path, process::Command};
 
 fn compile(spec: Value, direction: Direction) -> dxtran::error::Result<CompiledField> {
     CompiledField::compile(
-        serde_json::from_value::<Field>(spec).unwrap(),
+        sonic_rs::from_value::<Field>(&spec).unwrap(),
         Format::Fixed,
         direction,
         0,

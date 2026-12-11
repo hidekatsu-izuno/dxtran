@@ -116,13 +116,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         writer.inner().get_ref().sync_all()?;
     }
     drop(writers);
-    let mut metadata = serde_json::Map::new();
+    let mut metadata = sonic_rs::Object::new();
     for (name, _, _) in cases {
         let path = dir.join(format!("{name}.parquet"));
         let reader = ParquetRecordBatchReaderBuilder::try_new(File::open(&path)?)?;
-        metadata.insert(name.into(), serde_json::json!({"bytes":path.metadata()?.len(), "rows":rows, "columns":columns,
+        metadata.insert(name, sonic_rs::json!({"bytes":path.metadata()?.len(), "rows":rows, "columns":columns,
             "row_groups":reader.metadata().num_row_groups(), "max_group_rows":reader.metadata().row_groups().iter().map(|g|g.num_rows()).max()}));
     }
-    println!("{}", serde_json::Value::Object(metadata));
+    println!("{}", sonic_rs::to_string(&metadata)?);
     Ok(())
 }

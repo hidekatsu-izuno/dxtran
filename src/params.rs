@@ -368,10 +368,10 @@ pub(crate) async fn bind(job: &mut Job, overrides: &[String]) -> Result<()> {
         let mut hash = Sha256::new();
         hash.update(job.expanded_hash.as_bytes());
         for (name, value) in &values {
-            hash.update(serde_json::to_vec(&(name, value.literal.to_string())).unwrap());
+            hash.update(sonic_rs::to_vec(&(name, value.literal.to_string())).unwrap());
         }
         if !expanded_paths.is_empty() {
-            hash.update(serde_json::to_vec(&expanded_paths).unwrap());
+            hash.update(sonic_rs::to_vec(&expanded_paths).unwrap());
         }
         job.expanded_hash = hex::encode(hash.finalize());
     }

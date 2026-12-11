@@ -1,5 +1,5 @@
 use dxtran::{config::Dataset, encoding::TextEncoding, layout::RecordLayout, source::InputReader};
-use serde_json::{Value, json};
+use sonic_rs::{JsonValueMutTrait, Value, json};
 use std::{
     fs,
     io::Write,
@@ -18,7 +18,7 @@ fn input(format: &str) -> Value {
         {"name":"bytes","type":"decimal","precision":12,"nullable":true}
     ]);
     if format == "combined" {
-        fields.as_array_mut().unwrap().extend([
+        fields.as_array_mut().unwrap().extend(&[
             json!({"name":"referer","nullable":true}),
             json!({"name":"agent","nullable":true}),
         ]);
@@ -102,7 +102,10 @@ fn combined_is_default_and_escapes_preserve_empty_strings_and_literal_dashes() {
     );
     fs::write(dir.path().join("access.log"), data).unwrap();
     let mut config = job("combined");
-    config["input"][0].as_object_mut().unwrap().remove("apache");
+    config["input"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove(&"apache");
     config["output"][0]["sql"] = json!("SELECT referer, agent FROM access");
     success(invoke(dir.path(), &config, "run", 1));
     assert_eq!(
@@ -226,10 +229,10 @@ fn invalid_options_and_apache_output_are_configuration_errors() {
         cases.push(invalid);
     }
     for invalid in cases {
-        let dataset: Dataset = serde_json::from_value(invalid.clone()).unwrap();
+        let dataset: Dataset = sonic_rs::from_value(&invalid).unwrap();
         assert!(RecordLayout::input(&dataset).is_err(), "{invalid}");
     }
-    let dataset: Dataset = serde_json::from_value(source.clone()).unwrap();
+    let dataset: Dataset = sonic_rs::from_value(&source).unwrap();
     let layout = RecordLayout::input(&dataset).unwrap();
     assert!(
         RecordLayout::output(&dataset, layout.schema)
@@ -276,7 +279,7 @@ fn empty_inputs_and_multiple_batches_keep_the_original_order() {
     // The public row reader and SQL batch path use the same input conversions.
     let mut source = input("common");
     source["path"] = json!(dir.path().join("access.log"));
-    let dataset: Dataset = serde_json::from_value(source).unwrap();
+    let dataset: Dataset = sonic_rs::from_value(&source).unwrap();
     let layout = RecordLayout::input(&dataset).unwrap();
     let mut reader = InputReader::open(&dataset, &layout).unwrap();
     assert!(reader.next_row().unwrap().is_some());
@@ -367,7 +370,7 @@ fn custom_configuration_errors_are_reported_before_reading_inputs() {
     ] {
         let mut source = valid["input"][0].clone();
         source["apache"] = options;
-        let dataset: Dataset = serde_json::from_value(source.clone()).unwrap();
+        let dataset: Dataset = sonic_rs::from_value(&source).unwrap();
         assert!(RecordLayout::input(&dataset).is_err(), "{source}");
     }
     let dir = tempfile::tempdir().unwrap();

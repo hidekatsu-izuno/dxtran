@@ -1,7 +1,7 @@
 use crate::error::{Error, Result};
 use serde::Deserialize;
-use serde_json::Value;
 use sha2::{Digest, Sha256};
+use sonic_rs::{JsonValueTrait, Value};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -41,9 +41,13 @@ impl Node {
     fn value(&self) -> Value {
         match &self.kind {
             Kind::Scalar(v) => v.clone(),
-            Kind::Sequence(v) => Value::Array(v.iter().map(Node::value).collect()),
+            Kind::Sequence(v) => v.iter().map(Node::value).collect(),
             Kind::Mapping(v) => {
-                Value::Object(v.iter().map(|(k, v)| (k.clone(), v.value())).collect())
+                let mut object = sonic_rs::Object::with_capacity(v.len());
+                for (key, node) in v {
+                    object.insert(key, node.value());
+                }
+                object.into()
             }
         }
     }
@@ -55,7 +59,7 @@ impl Node {
         }
     }
     fn decode<T: serde::de::DeserializeOwned>(&self) -> Result<T> {
-        serde_json::from_value(self.value())
+        sonic_rs::from_value(&self.value())
             .map_err(|e| Error::config(e.to_string()).context(&self.origin))
     }
 }
@@ -77,24 +81,22 @@ fn parse_node(events: &[(Event, Marker)], index: &mut usize, file: &Path) -> Res
                 return Err(forbidden());
             }
             let value = if *style != TScalarStyle::Plain {
-                Value::String(s.clone())
+                Value::from(s.as_str())
             } else {
                 match Yaml::from_str(s) {
-                    Yaml::Null => Value::Null,
-                    Yaml::Boolean(v) => Value::Bool(v),
+                    Yaml::Null => Value::new_null(),
+                    Yaml::Boolean(v) => Value::from(v),
                     Yaml::Integer(v) => Value::from(v),
                     Yaml::Real(v) => {
                         number_text = Some(v.clone());
-                        let n = v
-                            .parse::<f64>()
+                        v.parse::<f64>()
                             .ok()
-                            .and_then(serde_json::Number::from_f64)
+                            .and_then(Value::new_f64)
                             .ok_or_else(|| {
                                 Error::config("non-finite YAML number").context(&origin)
-                            })?;
-                        Value::Number(n)
+                            })?
                     }
-                    _ => Value::String(s.clone()),
+                    _ => Value::from(s.as_str()),
                 }
             };
             Kind::Scalar(value)
@@ -117,11 +119,12 @@ fn parse_node(events: &[(Event, Marker)], index: &mut usize, file: &Path) -> Res
             let mut nodes = BTreeMap::new();
             while !matches!(events[*index].0, Event::MappingEnd) {
                 let key = parse_node(events, index, file)?;
-                let Value::String(k) = key.value() else {
+                let key_value = key.value();
+                let Some(k) = key_value.as_str() else {
                     return Err(Error::config("mapping key must be a string").context(&key.origin));
                 };
                 let value = parse_node(events, index, file)?;
-                if nodes.insert(k.clone(), value).is_some() {
+                if nodes.insert(k.to_owned(), value).is_some() {
                     return Err(
                         Error::config(format!("duplicate YAML key '{k}'")).context(&key.origin)
                     );
@@ -226,7 +229,8 @@ impl Loader {
                     *child = self.expand(child.clone())?;
                 }
                 if let Some(import) = imported {
-                    let Value::String(path) = import.value() else {
+                    let import_value = import.value();
+                    let Some(path) = import_value.as_str() else {
                         return Err(
                             Error::config("import must be a file path").context(import.origin)
                         );
@@ -739,8 +743,8 @@ fn sql_default<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> std::result::Result<Option<String>, D::Error> {
     match Value::deserialize(deserializer)? {
-        Value::String(value) => Ok(Some(value)),
-        value @ (Value::Number(_) | Value::Bool(_)) => Ok(Some(value.to_string())),
+        value if value.is_str() => Ok(Some(value.as_str().unwrap().to_owned())),
+        value if value.is_number() || value.is_boolean() => Ok(Some(value.to_string())),
         _ => Err(serde::de::Error::custom(
             "parameter default must be a SQL expression",
         )),
@@ -853,7 +857,7 @@ impl PathOverrides {
                         .map_err(|e| Error::config(e.to_string()).context(&option))?
                         .join(path)
                 };
-                let value = serde_json::to_value(path)
+                let value = sonic_rs::to_value(&path)
                     .map_err(|e| Error::config(e.to_string()).context(&option))?;
                 let Kind::Mapping(map) = &mut dataset.kind else {
                     unreachable!("dataset has an id");
@@ -912,7 +916,7 @@ fn datasets(node: &Node, output: bool, documentation: bool) -> Result<Vec<Datase
             let path = n.get("path");
             if path.is_none() && !documentation {
                 let section = if output { "output" } else { "input" };
-                let id = n.get("id").map(Node::value).unwrap_or(Value::Null);
+                let id = n.get("id").map(Node::value).unwrap_or_default();
                 let id = id.as_str().unwrap_or("<id>");
                 return Err(Error::config(format!(
                     "{section}.{id}.path is required in YAML or via --{section}.{id}.path"
@@ -1122,7 +1126,7 @@ fn load_job(
     *exit_codes = ExitCodes::parse(root.get("exit_codes"))?;
     fn validate_nulls(node: &Node, allow: bool) -> Result<()> {
         match &node.kind {
-            Kind::Scalar(Value::Null) if !allow => {
+            Kind::Scalar(value) if !allow && value.is_null() => {
                 return Err(
                     Error::config("null is only allowed for timezone").context(&node.origin)
                 );
@@ -1242,7 +1246,7 @@ fn load_job(
     }
     let description = m.get("description").map(Node::decode).transpose()?;
     let definition = root.value();
-    let expanded_hash = hex::encode(Sha256::digest(serde_json::to_vec(&definition).unwrap()));
+    let expanded_hash = hex::encode(Sha256::digest(sonic_rs::to_vec(&definition).unwrap()));
     Ok(Job {
         description,
         definition,
@@ -1263,9 +1267,10 @@ fn load_job(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sonic_rs::JsonValueMutTrait;
 
     fn minimal_job() -> Value {
-        serde_json::json!({
+        sonic_rs::json!({
             "input": [{
                 "id": "data", "format": "csv", "path": "in.csv",
                 "encoding": "utf-8", "fields": [{"name": "value"}]
@@ -1283,12 +1288,12 @@ mod tests {
         let base = directory.path().join("base.yml");
         let imported = directory.path().join("job.yml");
         fs::write(&imported, "import: base.yml\n").unwrap();
-        for process in [None, Some(serde_json::json!([]))] {
+        for process in [None, Some(sonic_rs::json!([]))] {
             let mut value = minimal_job();
             if let Some(process) = process {
                 value["process"] = process;
             }
-            fs::write(&base, serde_json::to_vec(&value).unwrap()).unwrap();
+            fs::write(&base, sonic_rs::to_vec(&value).unwrap()).unwrap();
             for path in [&base, &imported] {
                 let job = load(path).unwrap();
                 assert_eq!(job.input.len(), 1);
@@ -1304,11 +1309,11 @@ mod tests {
         let path = directory.path().join("job.yml");
         let mut invalid = Vec::new();
         for process in [
-            Value::Null,
-            serde_json::json!({}),
-            serde_json::json!(""),
-            serde_json::json!(false),
-            serde_json::json!(1),
+            Value::new_null(),
+            sonic_rs::json!({}),
+            sonic_rs::json!(""),
+            sonic_rs::json!(false),
+            sonic_rs::json!(1),
         ] {
             let mut value = minimal_job();
             value["process"] = process;
@@ -1316,17 +1321,17 @@ mod tests {
         }
         for required in ["input", "output"] {
             let mut value = minimal_job();
-            value.as_object_mut().unwrap().remove(required);
+            value.as_object_mut().unwrap().remove(&required);
             invalid.push(value);
             let mut value = minimal_job();
-            value[required] = serde_json::json!([]);
+            value[required] = sonic_rs::json!([]);
             invalid.push(value);
         }
         let mut unknown = minimal_job();
-        unknown["proces"] = serde_json::json!([]);
+        unknown["proces"] = sonic_rs::json!([]);
         invalid.push(unknown);
         for value in invalid {
-            fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+            fs::write(&path, sonic_rs::to_vec(&value).unwrap()).unwrap();
             assert_eq!(load(&path).unwrap_err().code, 2, "{value}");
         }
     }
@@ -1335,7 +1340,7 @@ mod tests {
     fn path_overrides_are_included_in_the_expanded_hash() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("job.yml");
-        fs::write(&path, serde_json::to_vec(&minimal_job()).unwrap()).unwrap();
+        fs::write(&path, sonic_rs::to_vec(&minimal_job()).unwrap()).unwrap();
         let original = load(&path).unwrap();
         let mut paths = PathOverrides::default();
         paths.input.insert("data".into(), "actual.csv".into());

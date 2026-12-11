@@ -97,7 +97,7 @@ pub(super) fn process_order(job: &Job) -> Result<Vec<usize>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use sonic_rs::json;
 
     #[test]
     fn dependencies_follow_yaml_order_and_scale_to_many_independent_processes() {

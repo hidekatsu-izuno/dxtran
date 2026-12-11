@@ -398,7 +398,7 @@ fn cli_uses_functions_for_double_byte_fields_queries_checks_and_conditions() {
         hex::decode("0030e5652c670030").unwrap(),
     )
     .unwrap();
-    let job = serde_json::json!({
+    let job = sonic_rs::json!({
         "input":[{"id":"data", "format":"fixed", "path":"in.dat", "encoding":"utf-16le", "fixed":{"record_separator":"none"},
             "fields":[{"name":"label", "type":"bstring", "length":8, "trim":false, "space_char":"　"}],
             "check":{"when":"icu_length(label, 'utf-16le') <> 8", "level":"error", "message":"bad width"}}],

@@ -1,4 +1,4 @@
-use serde_json::{Value, json};
+use sonic_rs::{JsonValueMutTrait, Value, json};
 use std::{
     fs,
     path::Path,
@@ -45,7 +45,7 @@ fn doc_expands_imports_and_descriptions_without_data_parameters_or_lua_execution
     let mut config = job();
     config["description"] = json!("売上変換\n\n業務仕様の説明。");
     config["params"] = json!({"day":{"type":"date","description":"対象営業日"},"bad":{"default":"CAST('bad' AS INT)","description":"SQLは評価しない"}});
-    config["input"][0].as_object_mut().unwrap().remove("path");
+    config["input"][0].as_object_mut().unwrap().remove(&"path");
     config["input"][0]["description"] = json!("入力の売上");
     config["input"][0]["fields"] = json!({"import":"fields.yml"});
     config["input"][0]["csv"] = json!({"description":"ヘッダー付きCSV","header":true});
@@ -54,7 +54,7 @@ fn doc_expands_imports_and_descriptions_without_data_parameters_or_lua_execution
     config["input"].as_array_mut().unwrap().push(json!({"id":"external","format":"lua","path":"unsafe.lua","fields":[{"name":"id","description":"外部ID"}]}));
     config["lua"] = json!({"description":"開始終了処理","path":"unsafe.lua","options":{"description":"自由なオプション値"}});
     config["process"] = json!([{"id":"selected","description":"対象データを抽出","sql":"SELECT value FROM data WHERE ${day} IS NOT NULL"}]);
-    config["output"][0].as_object_mut().unwrap().remove("path");
+    config["output"][0].as_object_mut().unwrap().remove(&"path");
     config["output"][0]["description"] = json!("変換後の出力");
     config["output"][0]["sql"] = json!("SELECT * FROM selected");
     config["output"][0]["fields"] = json!([{"name":"value","description":"出力値"}]);

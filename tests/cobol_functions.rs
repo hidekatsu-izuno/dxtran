@@ -372,7 +372,7 @@ fn cli_registers_cobol_formatting_in_queries_checks_and_conditions() {
     use std::{fs, process::Command};
     let work = tempfile::tempdir().unwrap();
     fs::write(work.path().join("input.csv"), "amount\n1234.56\n-12.34\n").unwrap();
-    let job = serde_json::json!({
+    let job = sonic_rs::json!({
         "input": [{"id": "numbers", "path": "input.csv", "format": "csv", "encoding": "utf-8",
             "fields": [{"name": "amount", "type": "decimal", "precision": 10, "scale": 2}],
             "check": {"when": "cobol_to_char(amount, '9999.99') = ''", "level": "error", "message": "empty number"}}],

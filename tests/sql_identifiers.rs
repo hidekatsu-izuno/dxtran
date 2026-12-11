@@ -1,4 +1,4 @@
-use serde_json::json;
+use sonic_rs::json;
 use std::{
     fs,
     path::Path,

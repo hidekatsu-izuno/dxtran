@@ -1,6 +1,6 @@
 use datafusion::common::ScalarValue;
 use dxtran::{config::Dataset, layout::RecordLayout, source::InputReader};
-use serde_json::{Value, json};
+use sonic_rs::{Value, json};
 use std::{
     fs,
     path::Path,
@@ -9,8 +9,8 @@ use std::{
 
 fn source(dir: &Path, script: &str, fields: Value) -> Dataset {
     fs::write(dir.join("plugin.lua"), script).unwrap();
-    let mut dataset: Dataset = serde_json::from_value(
-        json!({"id":"data", "format":"lua", "path":dir.join("plugin.lua"), "fields":fields}),
+    let mut dataset: Dataset = sonic_rs::from_value(
+        &json!({"id":"data", "format":"lua", "path":dir.join("plugin.lua"), "fields":fields}),
     )
     .unwrap();
     dataset.allow_unsafe_lua();

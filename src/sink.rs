@@ -386,11 +386,11 @@ mod tests {
             ),
         ] {
             let dir = tempfile::tempdir().unwrap();
-            let mut field = serde_json::json!({"name":"n","type":"packed","length":2,"precision":3,"scale":1,"nullable":true});
+            let mut field = sonic_rs::json!({"name":"n","type":"packed","length":2,"precision":3,"scale":1,"nullable":true});
             if let Some(marker) = marker {
-                field["null_bytes"] = serde_json::json!(marker);
+                field["null_bytes"] = sonic_rs::json!(marker);
             }
-            let dataset: Dataset = serde_json::from_value(serde_json::json!({"id":"result","path":"unused.dat","format":"fixed","encoding":"utf-8","sql":"SELECT n FROM data","fixed":{"record_separator":"none"},"fields":[field]})).unwrap();
+            let dataset: Dataset = sonic_rs::from_value(&sonic_rs::json!({"id":"result","path":"unused.dat","format":"fixed","encoding":"utf-8","sql":"SELECT n FROM data","fixed":{"record_separator":"none"},"fields":[field]})).unwrap();
             let schema = Arc::new(Schema::new(vec![Field::new(
                 "n",
                 DataType::Decimal128(6, 2),
@@ -437,7 +437,7 @@ mod tests {
                 array.data_type().clone(),
                 true,
             )]));
-            let dataset: Dataset = serde_json::from_value(serde_json::json!({"id":"result","path":"unused.dat","format":"fixed","encoding":"utf-8","sql":"SELECT v FROM data","fixed":{"record_separator":"none"},"fields":[{"name":"v","length":4,"nullable":true,"null_if":["NULL"]}]})).unwrap();
+            let dataset: Dataset = sonic_rs::from_value(&sonic_rs::json!({"id":"result","path":"unused.dat","format":"fixed","encoding":"utf-8","sql":"SELECT v FROM data","fixed":{"record_separator":"none"},"fields":[{"name":"v","length":4,"nullable":true,"null_if":["NULL"]}]})).unwrap();
             let layout = RecordLayout::output(&dataset, schema.clone()).unwrap();
             let path = d.path().join("out.dat");
             let mut sink = OutputSink::create(&dataset, &layout, &path, &schema).unwrap();

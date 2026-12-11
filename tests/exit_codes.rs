@@ -1,5 +1,5 @@
 use dxtran::config;
-use serde_json::{Value, json};
+use sonic_rs::{JsonValueMutTrait, Value, json};
 use std::{
     fs,
     path::Path,
@@ -27,7 +27,7 @@ fn invoke_file(dir: &Path, command: &str, extra: &[&str]) -> Output {
 fn events(output: &Output) -> Vec<Value> {
     String::from_utf8_lossy(&output.stderr)
         .lines()
-        .filter_map(|line| serde_json::from_str(line).ok())
+        .filter_map(|line| sonic_rs::from_str(line).ok())
         .collect()
 }
 fn assert_finish(output: &Output, original: u8, mapped: u8) {
@@ -59,7 +59,7 @@ fn every_standard_exit_code_can_be_replaced_without_changing_error_phases() {
                 config["input"][0]
                     .as_object_mut()
                     .unwrap()
-                    .remove("encoding");
+                    .remove(&"encoding");
             }
             3 => {
                 fs::write(dir.path().join("in.csv"), "value\n\"unclosed\n").unwrap();
@@ -112,7 +112,7 @@ fn replacements_apply_once_and_unspecified_codes_keep_their_value() {
     assert_finish(&invoke(dir.path(), &config, "run", &[]), 5, 255);
     config["exit_codes"] = json!({"3":8});
     assert_finish(&invoke(dir.path(), &config, "run", &[]), 5, 5);
-    config.as_object_mut().unwrap().remove("exit_codes");
+    config.as_object_mut().unwrap().remove(&"exit_codes");
     assert_finish(&invoke(dir.path(), &config, "run", &[]), 5, 5);
 }
 
@@ -194,7 +194,10 @@ fn imported_maps_merge_and_change_the_expanded_hash() {
     .unwrap();
     let changed = config::load(&dir.path().join("job.yml")).unwrap();
     assert_ne!(loaded.expanded_hash, changed.expanded_hash);
-    base["input"][0].as_object_mut().unwrap().remove("encoding");
+    base["input"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove(&"encoding");
     fs::write(dir.path().join("base.yml"), base.to_string()).unwrap();
     assert_eq!(
         config::load(&dir.path().join("job.yml")).unwrap_err().code,
@@ -208,7 +211,7 @@ fn invalid_maps_never_apply_partially_valid_replacements() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("in.csv"), "value\nAB\n").unwrap();
     for mapping in [
-        Value::Null,
+        Value::new_null(),
         json!([]),
         json!("3: 8"),
         json!(false),
@@ -252,7 +255,7 @@ fn a_valid_map_applies_to_later_configuration_validation() {
         config["exit_codes"] = json!({"2":61});
         match case {
             0 => {
-                config.as_object_mut().unwrap().remove("input");
+                config.as_object_mut().unwrap().remove(&"input");
             }
             1 => {
                 config["unexpected"] = json!(true);
@@ -370,7 +373,7 @@ fn interruption_uses_the_loaded_map_after_cleanup() {
     let finish: Value = fs::read_to_string(&log)
         .unwrap()
         .lines()
-        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter_map(|line| sonic_rs::from_str::<Value>(line).ok())
         .find(|event| event["event"] == "finish")
         .unwrap();
     assert_eq!(finish["original_exit_code"], json!(4));

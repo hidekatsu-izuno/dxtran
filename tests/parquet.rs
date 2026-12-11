@@ -16,7 +16,7 @@ use parquet::{
     basic::Compression,
     file::properties::WriterProperties,
 };
-use serde_json::{Value, json};
+use sonic_rs::{Value, json};
 use std::{
     fs::{self, File},
     path::Path,

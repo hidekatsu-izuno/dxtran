@@ -28,11 +28,11 @@ mod tests {
         arrow::datatypes::{DataType, Field, Schema, SchemaRef},
         common::ScalarValue,
     };
-    use serde_json::json;
+    use sonic_rs::json;
     use std::sync::Arc;
 
     fn test_reader(
-        mut config: serde_json::Value,
+        mut config: sonic_rs::Value,
         data: &[u8],
     ) -> (tempfile::TempDir, InputReader, SchemaRef) {
         let dir = tempfile::tempdir().unwrap();
@@ -40,7 +40,7 @@ mod tests {
         std::fs::write(&path, data).unwrap();
         config["path"] = json!(path);
         config["id"] = json!("data");
-        let dataset: Dataset = serde_json::from_value(config).unwrap();
+        let dataset: Dataset = sonic_rs::from_value(&config).unwrap();
         let layout = RecordLayout::input(&dataset).unwrap();
         let mut fields = layout.schema.fields().to_vec();
         fields.push(Arc::new(Field::new("order_key", DataType::Utf8, false)));

@@ -1,4 +1,4 @@
-use serde_json::{Value, json};
+use sonic_rs::{JsonValueMutTrait, JsonValueTrait, Value, json};
 use std::{
     fs,
     path::Path,
@@ -40,7 +40,7 @@ fn success(output: Output) -> Output {
 fn events(bytes: &[u8]) -> Vec<Value> {
     String::from_utf8_lossy(bytes)
         .lines()
-        .filter_map(|s| serde_json::from_str::<Value>(s).ok())
+        .filter_map(|s| sonic_rs::from_str::<Value>(s).ok())
         .filter(|v| v["event"] == "check")
         .collect()
 }
@@ -64,7 +64,7 @@ fn all_four_boundaries_run_once_and_share_checked_data_across_outputs() {
     let mut second = config["output"][0].clone();
     second["id"] = json!("second");
     second["path"] = json!("second.csv");
-    second.as_object_mut().unwrap().remove("before");
+    second.as_object_mut().unwrap().remove(&"before");
     config["output"].as_array_mut().unwrap().push(second);
     for threads in [1, 4] {
         let output = success(invoke(dir.path(), &config, "run", false, threads));
@@ -145,12 +145,12 @@ fn process_before_precedes_its_sql_and_failures_keep_all_destinations() {
     config["process"][0]
         .as_object_mut()
         .unwrap()
-        .remove("before");
+        .remove(&"before");
     config["process"][0]["after"] = rule("COUNT(*) > 0", "error", "after-sql");
     let output = invoke(dir.path(), &config, "run", false, 1);
     assert_eq!(output.status.code(), Some(4));
     assert!(String::from_utf8_lossy(&output.stderr).contains("after-sql"));
-    config.as_object_mut().unwrap().remove("process");
+    config.as_object_mut().unwrap().remove(&"process");
     config["output"][0]["sql"] = json!("SELECT * FROM data");
     let mut second = config["output"][0].clone();
     second["id"] = json!("second");
@@ -190,7 +190,7 @@ fn before_sources_are_explicit_for_joins_and_all_rules_are_validated() {
     config["process"][0]["before"][0]
         .as_object_mut()
         .unwrap()
-        .remove("from");
+        .remove(&"from");
     assert_eq!(
         invoke(dir.path(), &config, "check", false, 4).status.code(),
         Some(2)

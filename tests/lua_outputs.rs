@@ -1,4 +1,4 @@
-use serde_json::{Value, json};
+use sonic_rs::{JsonContainerTrait, JsonValueMutTrait, JsonValueTrait, Value, json};
 use std::{
     fs,
     path::Path,
@@ -190,7 +190,7 @@ fn publication_error_reports_prior_commits_and_stops_later_outputs() {
     let result = status(invoke(dir.path(), "run", false, 4), 5);
     let events: Vec<Value> = String::from_utf8_lossy(&result.stderr)
         .lines()
-        .filter_map(|line| serde_json::from_str(line).ok())
+        .filter_map(|line| sonic_rs::from_str(line).ok())
         .collect();
     let message = events
         .iter()
@@ -258,7 +258,7 @@ fn invalid_output_modes_fields_apis_and_script_collisions_fail_before_writing() 
         output
             .as_object_mut()
             .unwrap()
-            .extend(invalid.as_object().unwrap().clone());
+            .extend(invalid.as_object().unwrap());
         job(dir.path(), json!([output]));
         status(invoke(dir.path(), "check", false, 1), 2);
         assert!(!dir.path().join("writer.log").exists());
@@ -315,7 +315,7 @@ mod sqlite {
             dir,
             "import sqlite3,json; db=sqlite3.connect('db.sqlite'); print(json.dumps(db.execute('SELECT * FROM target ORDER BY id').fetchall())); db.close()",
         );
-        serde_json::from_slice(&output.stdout).unwrap()
+        sonic_rs::from_slice(&output.stdout).unwrap()
     }
     #[test]
     fn append_overwrite_and_merge_use_transactions_and_keep_the_table_schema() {
@@ -417,7 +417,7 @@ mod sqlite {
             dir.path(),
             "import sqlite3,json; db=sqlite3.connect('db.sqlite'); print(json.dumps(db.execute('SELECT lo,hi,score,flag,hex(bytes),empty,optional,amount FROM typed').fetchall())); db.close()",
         );
-        let actual: Value = serde_json::from_slice(&result.stdout).unwrap();
+        let actual: Value = sonic_rs::from_slice(&result.stdout).unwrap();
         assert_eq!(
             actual,
             json!([[
@@ -451,7 +451,7 @@ mod sqlite {
             "import sqlite3,json; db=sqlite3.connect('db.sqlite'); print(json.dumps(db.execute('SELECT * FROM composite ORDER BY a,b').fetchall())); db.close()",
         );
         assert_eq!(
-            serde_json::from_slice::<Value>(&result.stdout).unwrap(),
+            sonic_rs::from_slice::<Value>(&result.stdout).unwrap(),
             json!([
                 ["1", "x", "one", "original"],
                 ["2", "x", "two", "default"],

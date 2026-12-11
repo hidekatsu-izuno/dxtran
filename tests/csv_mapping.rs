@@ -1,4 +1,4 @@
-use serde_json::{Value, json};
+use sonic_rs::{JsonValueMutTrait, Value, json};
 use std::{
     fs,
     path::Path,
@@ -100,7 +100,7 @@ fn invalid_mapping_options_are_configuration_errors() {
     config["input"][0]
         .as_object_mut()
         .unwrap()
-        .remove("encoding");
+        .remove(&"encoding");
     config["input"][0]["format"] = json!("lua");
     configs.push(config);
     for config in configs {

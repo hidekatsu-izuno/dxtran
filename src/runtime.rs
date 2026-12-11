@@ -10,8 +10,8 @@ use crate::{
     source::InputReader,
 };
 use datafusion::{physical_plan::displayable, prelude::SessionContext};
-use serde_json::json;
 pub(crate) use signals::interrupted;
+use sonic_rs::json;
 use std::time::Instant;
 mod cli;
 mod session;
@@ -22,7 +22,7 @@ use cli::{Command, parse_cli};
 use cli::{default_threads_for, positive};
 use session::context;
 
-fn log(value: serde_json::Value) {
+fn log(value: sonic_rs::Value) {
     eprintln!("{value}");
 }
 fn phase(code: u8) -> &'static str {
