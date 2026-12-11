@@ -1,4 +1,5 @@
 mod csv;
+pub(crate) mod jsonl;
 pub(crate) mod lua;
 mod physical;
 use crate::{
@@ -31,6 +32,7 @@ enum Writer {
         encoder: Arc<CsvEncoder>,
         buffer: String,
     },
+    Jsonl(jsonl::Writer),
     Physical {
         writer: crate::compression::Output,
         encoder: Arc<PhysicalEncoder>,
@@ -138,6 +140,10 @@ impl OutputSink {
                 }),
                 buffer: String::new(),
             },
+            Format::Jsonl => Writer::Jsonl(jsonl::Writer::new(
+                crate::compression::Output::new(file, dataset.compression)
+                    .map_err(|e| Error::output(e.to_string()).context(&dataset.id))?,
+            )),
             Format::Fixed | Format::Lines | Format::Rdw => Writer::Physical {
                 writer: crate::compression::Output::new(file, dataset.compression)
                     .map_err(|e| Error::output(e.to_string()).context(&dataset.id))?,
@@ -210,6 +216,9 @@ impl OutputSink {
     }
     fn write_batch(&mut self, batch: RecordBatch) -> Result<()> {
         match &mut self.writer {
+            Writer::Jsonl(writer) => {
+                return writer.write_batch(batch, &mut self.rows, &self.dataset.id);
+            }
             Writer::Lua(writer) => {
                 writer
                     .write(&batch)
@@ -316,6 +325,7 @@ impl OutputSink {
                 .map_err(|e| e.context(format!("output {}", self.dataset.id)))?;
         }
         match self.writer {
+            Writer::Jsonl(writer) => writer.finish()?,
             Writer::Lua(mut writer) => {
                 writer.finish().map_err(|e| Error::output(e.to_string()))?;
                 writer

@@ -2,6 +2,7 @@
 use super::{
     batch::{BatchColumn, BatchRow, RowSize, field_extra_bound, order_key},
     csv::{CsvReader, CsvRecord},
+    jsonl,
 };
 use crate::{
     config::{Dataset, Format},
@@ -24,6 +25,7 @@ use std::{fs::File, io::BufReader, sync::Arc};
 
 enum Reader {
     Csv(CsvReader<TextReader<crate::compression::Input>>),
+    Jsonl(BufReader<crate::compression::Input>),
     Apache(super::apache::ApacheReader<TextReader<crate::compression::Input>>),
     Physical(BufReader<crate::compression::Input>),
     Rdw(framing::rdw::RdwReader<BufReader<crate::compression::Input>>),
@@ -109,6 +111,11 @@ impl InputReader {
                 }
             }
             Reader::Csv(reader)
+        } else if dataset.format == Format::Jsonl {
+            Reader::Jsonl(BufReader::new(
+                crate::compression::Input::new(file, dataset.compression)
+                    .map_err(|e| Error::input(e.to_string()).context(dataset.path.display()))?,
+            ))
         } else if dataset.format == Format::Apache {
             Reader::Apache(super::apache::ApacheReader::new(
                 TextReader::new(
@@ -211,6 +218,19 @@ impl InputReader {
         };
         match &mut self.reader {
             Reader::Parquet(_) | Reader::Lua(_) => unreachable!("native Arrow batches"),
+            Reader::Jsonl(reader) => {
+                let bytes = jsonl::read_record(
+                    reader,
+                    &self.layout.fields,
+                    &mut self.body,
+                    &mut self.cells,
+                )
+                .map_err(context)?;
+                if bytes == 0 {
+                    return Ok(false);
+                }
+                self.byte_position += bytes as u64;
+            }
             Reader::Apache(reader) => {
                 if !reader.read_record(&mut self.cells).map_err(context)? {
                     return Ok(false);
@@ -313,7 +333,9 @@ impl InputReader {
                 self.record_position
             ))
         };
-        if matches!(self.dataset.format, Format::Csv | Format::Apache) {
+        if self.dataset.format == Format::Jsonl {
+            jsonl::decode_record(&self.layout.fields, &self.cells, values).map_err(context)?;
+        } else if matches!(self.dataset.format, Format::Csv | Format::Apache) {
             for ((value, was_quoted), field) in self.cells.cells().zip(&self.layout.fields) {
                 let null = if self.dataset.format == Format::Apache {
                     !was_quoted
@@ -341,7 +363,10 @@ impl InputReader {
             // Measure nested Arrow values before admitting them to a batch.
             return usize::MAX;
         }
-        if matches!(self.dataset.format, Format::Csv | Format::Apache) {
+        if matches!(
+            self.dataset.format,
+            Format::Csv | Format::Jsonl | Format::Apache
+        ) {
             // Decoded strings/binaries cannot exceed their UTF-8 cell size.
             return self.row_base_size.saturating_add(self.cells.bytes());
         }

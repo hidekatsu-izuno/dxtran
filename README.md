@@ -1,6 +1,6 @@
 # dxtran
 
-`dxt` は、YAML に定義した CSV・Apache アクセスログ（入力専用）・固定長・行順編成（lines）・RDW・Parquet ファイルを Apache DataFusion SQL で変換する Rust 製 CLI です。設計仕様は [docs/SPEC.md](docs/SPEC.md) にあります。
+`dxt` は、YAML に定義した CSV・JSONL・Apache アクセスログ（入力専用）・固定長・行順編成（lines）・RDW・Parquet ファイルを Apache DataFusion SQL で変換する Rust 製 CLI です。設計仕様は [docs/SPEC.md](docs/SPEC.md) にあります。
 
 ```sh
 cargo build --locked --release
@@ -79,7 +79,24 @@ apache:
 # fields は vhost, host, logged_at, request, status, bytes, duration_us の順に7列
 ```
 
-CSVの外部ヘッダー名がSQL列名と異なる場合は、`input.fields` に `{name: customer_id, source_name: 顧客コード}` と指定します。SQLでは `customer_id` を参照し、省略時は従来どおり `name` と照合します。`source_name` はヘッダー付きCSV入力専用で、列順・列数も一致させます。
+CSV の外部ヘッダー名が SQL 列名と異なる場合は、`input.fields` に `{name: customer_id, source_name: 顧客コード}` と指定します。SQL では `customer_id` を参照し、省略時は `name` と照合します。ヘッダー付き CSV では列順・列数も一致させます。JSONL 入力では `source_name` が JSON のキー名になります。
+
+`format: jsonl` は、1行に1つの JSON オブジェクトを持つ UTF-8 ファイルを読み書きします。入力には `fields` を指定し、出力のキーと値は SQL 結果から決まります。入出力ともに `compression: gzip` / `zstd` を指定できます。[JSONL の詳細仕様](docs/SPEC.md#622-jsonl)
+
+```yaml
+input:
+  - id: orders
+    format: jsonl
+    path: orders.jsonl
+    fields:
+      - {name: customer_id, source_name: 顧客コード}
+      - {name: amount, type: decimal, precision: 12, scale: 2}
+output:
+  - id: totals
+    format: jsonl
+    path: totals.jsonl
+    sql: SELECT customer_id, SUM(amount) AS total FROM orders GROUP BY customer_id
+```
 
 入力・出力の `path` は YAML では省略でき、`check`・`explain`・`run` の引数で `--input.<id>.path` / `--output.<id>.path` として指定できます。引数は YAML の値より優先し、引数の相対パスはコマンド実行時のカレントディレクトリから解決します。各ファイルのパスは YAML または引数のいずれかで必ず指定してください。存在しない ID、空のパス、同じ引数の重複指定は設定エラーです。`=` で値を結ぶ形式と、空白で区切る形式の両方を使えます。
 

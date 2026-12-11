@@ -7,6 +7,7 @@ pub use reader::InputReader;
 pub use table::SourceTable;
 mod csv;
 mod fixed;
+mod jsonl;
 mod parallel_csv;
 mod parquet;
 pub use csv::CsvReader;

@@ -69,25 +69,33 @@ impl RecordLayout {
         for field in &d.fields {
             if field.source_name.is_some()
                 && (output
-                    || d.format != Format::Csv
-                    || !d.csv.as_ref().is_none_or(|csv| csv.header))
+                    || !(d.format == Format::Jsonl
+                        || d.format == Format::Csv && d.csv.as_ref().is_none_or(|csv| csv.header)))
             {
-                return Err(
-                    Error::config("source_name requires CSV input with header: true").context(
-                        field
-                            .origin
-                            .as_ref()
-                            .map(ToString::to_string)
-                            .unwrap_or_default(),
-                    ),
-                );
+                return Err(Error::config(
+                    "source_name requires JSONL input or CSV input with header: true",
+                )
+                .context(
+                    field
+                        .origin
+                        .as_ref()
+                        .map(ToString::to_string)
+                        .unwrap_or_default(),
+                ));
             }
             if !output
-                && d.format == Format::Csv
+                && matches!(d.format, Format::Csv | Format::Jsonl)
                 && let Some(name) = field.source_name.as_ref().or(field.name.as_ref())
                 && !external_names.insert(name)
             {
-                return Err(Error::config(format!("duplicate CSV source name '{name}'")));
+                let format = if d.format == Format::Csv {
+                    "CSV"
+                } else {
+                    "JSONL"
+                };
+                return Err(Error::config(format!(
+                    "duplicate {format} source name '{name}'"
+                )));
             }
         }
         if d.format == Format::Lua {
@@ -102,12 +110,19 @@ impl RecordLayout {
         if d.format == Format::Parquet {
             if d.compression.is_some() {
                 return Err(Error::config(
-                    "top-level compression is for csv/apache/fixed/lines/rdw; use parquet.compression for Parquet output",
+                    "top-level compression is for csv/jsonl/apache/fixed/lines/rdw; use parquet.compression for Parquet output",
                 ));
             }
             return crate::parquet_io::layout(d, result);
         }
-        let encoding = TextEncoding::resolve(&d.encoding)?;
+        let encoding = if d.format == Format::Jsonl && d.encoding.is_empty() {
+            TextEncoding::UTF_8
+        } else {
+            TextEncoding::resolve(&d.encoding)?
+        };
+        if d.format == Format::Jsonl && !encoding.is_utf8() {
+            return Err(Error::config("JSONL requires UTF-8"));
+        }
         if (d.csv.is_some() && d.format != Format::Csv)
             || (d.fixed.is_some() && d.format != Format::Fixed)
             || (d.lines.is_some() && d.format != Format::Lines)
@@ -121,6 +136,14 @@ impl RecordLayout {
             None | Some("error_if_exists" | "overwrite")
         ) {
             return Err(Error::config("invalid output mode").context(&d.id));
+        }
+        if d.format == Format::Jsonl
+            && let Some(schema) = result
+        {
+            if !d.fields.is_empty() {
+                return Err(Error::config("JSONL output fields come from SQL"));
+            }
+            return crate::sink::jsonl::layout(schema);
         }
         let csv = d.csv.clone().unwrap_or_default();
         for s in [&csv.delimiter, &csv.quote] {
@@ -196,7 +219,7 @@ impl RecordLayout {
                 offset,
                 encoding,
             )?;
-            if !matches!(d.format, Format::Csv | Format::Apache) {
+            if !matches!(d.format, Format::Csv | Format::Jsonl | Format::Apache) {
                 if let Some(n) = f.length {
                     end = offset
                         .checked_add(n)

@@ -4,7 +4,7 @@
 
 ## 1. 目的と設計上の前提
 
-dxtran（コマンド名: `dxt`）は、CSV、Apache アクセスログ、固定長、RDW 付き可変長、Parquet ファイルを読み込み、Apache DataFusion の SQL で編集・変換し、CSV、固定長、RDW 付き可変長または Parquet ファイルへ出力するバッチ処理ツールとする。複数の入力の結合、抽出、項目追加、型変換、集計、並べ替え、複数形式への出力を、1つの YAML ファイルで定義する。
+dxtran（コマンド名: `dxt`）は、CSV、JSONL、Apache アクセスログ、固定長、RDW 付き可変長、Parquet ファイルを読み込み、Apache DataFusion の SQL で編集・変換し、CSV、JSONL、固定長、RDW 付き可変長または Parquet ファイルへ出力するバッチ処理ツールとする。複数の入力の結合、抽出、項目追加、型変換、集計、並べ替え、複数形式への出力を、1つの YAML ファイルで定義する。
 
 項目は YAML に直接定義する。定義の任意の枝は `import` で再利用し、利用側で上書きできる。`process` は WITH 句のように参照する中間データセットを定義し、最終的な編集・集計 SQL は `output` に直接指定できる。順序を明示しなければ、元ファイルのレコード順を維持する。
 
@@ -16,9 +16,9 @@ dxtran（コマンド名: `dxt`）は、CSV、Apache アクセスログ、固定
 
 | 分類 | 初期版の対応 |
 | --- | --- |
-| 入力 | CSV、Apache アクセスログ（`apache`）、固定長（`fixed`）、RDW 付き可変長（`rdw`）、Parquet（`parquet`）、LuaJIT 外部テーブル（`lua`） |
+| 入力 | CSV、JSONL（`jsonl`）、Apache アクセスログ（`apache`）、固定長（`fixed`）、RDW 付き可変長（`rdw`）、Parquet（`parquet`）、LuaJIT 外部テーブル（`lua`） |
 | 編集 | DataFusion SQL による選択、フィルタ、式、結合、集計、ウィンドウ関数 |
-| 出力 | CSV、固定長、RDW 付き可変長、Parquet、LuaJIT 外部テーブル。Parquet / Lua 出力は SQL 結果スキーマを使用 |
+| 出力 | CSV、JSONL、固定長、RDW 付き可変長、Parquet、LuaJIT 外部テーブル。JSONL / Parquet / Lua 出力は SQL 結果スキーマを使用 |
 | 定義の再利用 | 任意の枝への `import` と利用側の値による上書き |
 | 行順 | 元ファイル順を既定とし、SQL の ORDER BY で変更可能 |
 | 文字コード | encoding_rs と jtc-utils が認識する全ラベル・別名。明示指定し、自動判定しない |
@@ -41,12 +41,12 @@ flowchart LR
     I --> V[構文・参照・型の検証]
     I --> L[共通レイアウト]
     V --> P[依存グラフ・SQL 計画]
-    L --> R[CSV / apache / fixed / lines / rdw / parquet Reader]
+    L --> R[CSV / JSONL / apache / fixed / lines / rdw / parquet Reader]
     R --> A[Arrow RecordBatch]
     A --> D[DataFusion]
     P --> D
     D --> S[指定順または元ファイル順の確定]
-    S --> W[CSV / fixed / lines / rdw / parquet Writer]
+    S --> W[CSV / JSONL / fixed / lines / rdw / parquet Writer]
     L --> W
     W --> T[tmp フォルダ内の出力用一時ファイル]
     T -->|rename / replace| O[最終ファイルへ公開]
@@ -293,11 +293,11 @@ output:
 | キー | 必須 | 意味 |
 | --- | --- | --- |
 | `id` | 必須 | SQL から参照するテーブル名 |
-| `format` | 必須 | `csv`、`apache`（入力専用）、`fixed`、`lines`、`rdw`、`parquet`、`lua` |
+| `format` | 必須 | `csv`、`jsonl`、`apache`（入力専用）、`fixed`、`lines`、`rdw`、`parquet`、`lua` |
 | `path` | 任意 | 入力ファイルのパス。省略時は CLI の `--input.<id>.path` で指定する |
-| `compression` | 任意 | CSV / apache / fixed / lines / rdw のファイル全体の `gzip` / `zstd` 圧縮。省略時は非圧縮。6.7節参照 |
-| `encoding` | parquet / lua 以外で必須 | encoding_rs と jtc-utils が認識する文字コードラベル。6.5節参照。parquet / lua では指定不可 |
-| `fields` | parquet 以外で必須 | CSV / apache は列名・type・NULL 許容、fixed / lines / rdw はバイト位置・幅等も指定。parquet はファイルのスキーマを使用し、fields を指定しない |
+| `compression` | 任意 | CSV / JSONL / apache / fixed / lines / rdw のファイル全体の `gzip` / `zstd` 圧縮。省略時は非圧縮。6.7節参照 |
+| `encoding` | jsonl / parquet / lua 以外で必須 | encoding_rs と jtc-utils が認識する文字コードラベル。JSONL は UTF-8 固定で省略可能。parquet / lua では指定不可 |
+| `fields` | parquet 以外で必須 | CSV / JSONL / apache は列名・type・NULL 許容、fixed / lines / rdw はバイト位置・幅等も指定。parquet はファイルのスキーマを使用し、fields を指定しない |
 | `check` | 任意 | レコード条件による異常終了・ログ出力。6.8節参照 |
 | `after` | 任意 | 入力全体の集計チェック。6.8.1節参照 |
 | `csv` | CSV で任意 | ヘッダー・区切り・引用符の設定 |
@@ -311,7 +311,7 @@ output:
 ### 6.2 CSV と NULL
 
 - スキーマ推論は行わず、全列の名前・型・列順を `input.fields` で指定する。`type` は `string`（既定）、`decimal`、`boolean`、`date`、`time`、`timestamp`、`binary`。文字列として読む識別子は先頭ゼロを保持する。`bits`、バイト順付きの数値型、ゾーン / パック系は fixed / rdw の項目で使う。bits から展開した Boolean 列は、通常の boolean として CSV へ出力できる。
-- `header` の既定値は `true`。ヘッダーは各 `input.fields` の `source_name`（省略時は `name`）と、名前・順序・列数が完全一致する必要がある。`source_name` はデコード後のCSVヘッダー名で、日本語・空白・記号もそのまま指定できる。SQLでは `name` だけを参照する。外部列名の重複は設定エラーとする。`source_name` はヘッダー付きCSV入力専用で、`header: false`・他形式・出力には指定できない。ヘッダーがない場合は位置で対応付ける。
+- `header` の既定値は `true`。ヘッダーは各 `input.fields` の `source_name`（省略時は `name`）と、名前・順序・列数が完全一致する必要がある。`source_name` はデコード後のCSVヘッダー名で、日本語・空白・記号もそのまま指定できる。SQLでは `name` だけを参照する。外部列名の重複は設定エラーとする。`header: false` の CSV は位置で対応付ける。
 - `delimiter` は既定でカンマ、`quote` は二重引用符。UTF-8 変換後の ASCII 1文字を指定し、互いに異なる値にする。
 - クォート内の改行・区切り文字を認め、クォート文字は同じ文字の二重化でエスケープする。バックスラッシュは通常の文字として扱う。
 - 引用符のない空フィールドを NULL、引用符で囲まれた空フィールドを長さ0の文字列とする。`null_value` の設定は設けない。
@@ -391,6 +391,15 @@ fields:
 - Apacheがエスケープする文字項目はCommon / Combinedと同じ規則で復元する。日時等の非エスケープ項目の値は保持する。型・NULL・encoding・compression・チェック・レコード上限は既存のApache入力と共通。
 
 [カスタム形式の実行例](../examples/apache/custom.yml)を参照。
+
+### 6.2.2 JSONL
+
+`format: jsonl` は UTF-8 の1行を1つの JSON オブジェクトとして読み取る。入力は LF、CRLF、最終行の改行省略を受け入れる。空ファイルは0行、空行・BOM・不正な JSON・トップレベルのキー重複は入力エラーとする。入力と出力の1行は、改行を含めて最大16 MiBとする。`compression` で gzip / zstd を指定した場合、上限と入力エラーのバイト位置は展開後のデータに適用する。
+
+- `input.fields` の `source_name`（省略時は `name`）をオブジェクトのキーと照合する。キーの並び順は任意。未定義のキーは無視する。キーの欠落と JSON の `null` は SQL の NULL になり、どちらも `nullable: true` を必要とする。空文字列は空文字列として保持する。
+- `decimal` は JSON 数値を指数表記も含め正確に読み取り、指定した精度や小数桁に収まらなければエラーとする。`boolean` は JSON の真偽値を受け取る。`string`（既定）、`date`、`time`、`timestamp`、`binary` は JSON 文字列を受け取り、日時の書式とバイナリの `hex` / `base64` は CSV 入力と同じ規則で解釈する。
+- `type: json` を指定した入力項目は、オブジェクトや配列を含む JSON 値を、その表記のまま SQL の文字列列として保持する。この列をそのまま JSONL に出力すると JSON 文字列になる。
+- 出力は SQL の列名をキーにし、各行を1オブジェクトとして LF 付きで出力する。SQL の数値・真偽値は JSON の数値・真偽値、NULL は明示的な `null`、配列・構造体は JSON の配列・オブジェクトとして書き出す。日時とバイナリは文字列として出力し、バイナリは16進表記とする。浮動小数点の NaN と無限大は `null` になる。出力に `fields` は指定せず、0行の出力は展開後に0バイトとなる。
 
 ### 6.3 fixed の境界
 
@@ -553,7 +562,7 @@ Parquetの読込バッチは最大8,192行とし、フッターの平均非圧�
 
 ### 6.7 gzip / zstd によるファイル全体の圧縮
 
-CSV・fixed・rdw の入力・出力直下、およびapacheの入力直下で `compression: gzip` または `compression: zstd` を指定できる。省略またはNULLは非圧縮。拡張子での自動判定・圧縮方式の切り替えは行わない。不明な値は設定エラーとする。Parquetのファイル全体をこのキーで圧縮することはできず、Parquet内部の圧縮には出力の `parquet.compression` を使う。
+CSV・JSONL・fixed・lines・rdw の入力・出力直下、およびapacheの入力直下で `compression: gzip` または `compression: zstd` を指定できる。省略またはNULLは非圧縮。拡張子での自動判定・圧縮方式の切り替えは行わない。不明な値は設定エラーとする。Parquetのファイル全体をこのキーで圧縮することはできず、Parquet内部の圧縮には出力の `parquet.compression` を使う。
 
 ```yaml
 input:
@@ -572,7 +581,7 @@ output:
     sql: SELECT * FROM data
 ```
 
-入力は圧縮ストリームを展開してから、CSVの文字コード変換またはfixed / rdwのフレーミング・項目デコードへ渡す。出力は文字コード変換・レコード組み立て後のバイト列を圧縮する。全件をメモリや展開用一時ファイルに保持せず、ストリームとして処理する。既存のレコード長・バッチサイズの検証は展開後のデータに適用する。fixed / rdw のエラーのバイト位置も展開後の位置である。
+入力は圧縮ストリームを展開してから、各形式の文字コード変換やレコード解析へ渡す。出力は文字コード変換・レコード組み立て後のバイト列を圧縮する。全件をメモリや展開用一時ファイルに保持せず、ストリームとして処理する。レコード長・バッチサイズの検証は展開後のデータに適用する。JSONL / fixed / rdw のエラーのバイト位置も展開後の位置である。
 
 gzipは全メンバー、zstdは全連結フレームを読み込む。メンバー／フレームの境界でCSVの引用状態、文字コード変換状態、レコード番号をリセットしない。gzipのCRCとサイズ、zstdのチェックサムが存在する場合はその値を検査し、途中切断、圧縮方式の不一致、不正な後続データを入力エラーにする。圧縮指定時の0バイトファイルは不正であり、空データも有効なgzipメンバー／zstdフレームで表す。SQLのLIMITなどで読まれなかった範囲は検査されないため、全体の検証には `check --scan` を使用する。
 
@@ -793,7 +802,7 @@ FROM (SELECT customer_id, UNNEST(items) AS item FROM orders) expanded;
 | キー | 意味 |
 | --- | --- |
 | `name` | 公開列名。bits では領域の識別名とし、子ビットの name を列名にする。FILLER は省略 |
-| `source_name` | ヘッダー付きCSV入力の外部列名。省略時は `name`。列順は `fields` の順と完全一致させる |
+| `source_name` | ヘッダー付きCSV入力の外部列名、または JSONL 入力のキー名。省略時は `name`。CSV の列順は `fields` の順と完全一致させる |
 | `when` | fixed / lines / rdw のレコード条件を表す Boolean の SQL 式。7.1.1節を参照 |
 | `repeat` | 固定回数の正の整数、または `{count_field: 項目名, min: 0, max: 最大回数}`。7.1.2節を参照 |
 | `fields` | グループの子項目の配列。繰り返しの有無に応じてStructまたはList(Struct)として公開 |
@@ -1589,12 +1598,12 @@ SELECT cobol_compute(1 / 6, 2) AS truncated,
 | --- | --- | --- |
 | `id` | 必須 | ログとエラーで使う出力 ID |
 | `sql` | 必須 | 出力するデータを定義する1つの SELECT 系クエリ |
-| `format` | 必須 | `csv` / `fixed` / `lines` / `rdw` / `parquet` / `lua` |
+| `format` | 必須 | `csv` / `jsonl` / `fixed` / `lines` / `rdw` / `parquet` / `lua` |
 | `path` | 任意 | 出力ファイル、または Lua 出力プラグインのパス。省略時は CLI の `--output.<id>.path` で指定する |
-| `encoding` | parquet / lua 以外で必須 | 6.5節の文字コード。parquet / lua では指定不可 |
-| `compression` | 任意 | CSV / fixed / lines / rdw のファイル全体の `gzip` / `zstd` 圧縮。Parquet は `parquet.compression` を使用 |
+| `encoding` | jsonl / parquet / lua 以外で必須 | 6.5節の文字コード。JSONL は UTF-8 固定で省略可能。parquet / lua では指定不可 |
+| `compression` | 任意 | CSV / JSONL / fixed / lines / rdw のファイル全体の `gzip` / `zstd` 圧縮。Parquet は `parquet.compression` を使用 |
 | `mode` | 任意 | ファイルは `error_if_exists`（既定）/ `overwrite`。Lua は `append`（既定）/ `overwrite` / `merge` |
-| `fields` | fixed / lines / rdw で必須、CSV で任意、parquet / lua で指定不可 | 項目定義の配列。CSV は name で結果列を参照し、必要な項目だけ出力設定を指定可能 |
+| `fields` | fixed / lines / rdw で必須、CSV で任意、jsonl / parquet / lua で指定不可 | 項目定義の配列。CSV は name で結果列を参照し、必要な項目だけ出力設定を指定可能 |
 | `check` | 任意 | SQL 結果の各行への異常終了・ログ出力。6.8節参照 |
 | `before` | 任意 | SQL結果全体の集計チェック。6.8.1節参照 |
 | `csv` | CSV で任意 | CSV 共通設定。区切り・引用符・ヘッダー・line_ending と、quote_style の共通既定値 |
@@ -1702,7 +1711,7 @@ fixed は実際に出力する項目の最終値が NULL なら、7.9節に従�
 
 出力結果の列名の重複、CSV の fields の未定義・重複した列名、fixed / rdw の fields と結果列の不一致、型や幅の不適合を事前計画時に検出する。実値によるあふれや文字コード変換不能は実行時に検出する。0行の場合、CSV は指定に応じてヘッダーだけ、fixed / rdw は0バイトとする。
 
-SQL の結果が List、Struct、出力精度を超える Decimal256 等の場合は、対応する型へ SQL で変換してから出力する。
+出力形式が対応しない SQL 型は、対応する型へ SQL で変換してから出力する。JSONL の配列・構造体の扱いは6.2.2節、Parquet の型対応は6.6節を参照する。
 
 CSV は SELECT リストの列順で書き出し、`SELECT *` は参照元の公開列順を維持する。fixed / rdw の物理的な項目位置は格納レイアウトの定義に従う。
 
@@ -1719,7 +1728,7 @@ CSV は SELECT リストの列順で書き出し、`SELECT *` は参照元の公
 
 import 展開後の `input` 配列の記載順に、1始まりの元データセット番号 `dataset_no` を割り当てる。同じ定義を import して ID を変えた入力や、同じファイルを指す別の入力にも、それぞれの配列位置に応じた番号を付ける。番号は設定検証時に確定し、実行開始順・完了順・ID の辞書順・物理的なパーティション番号に依存させない。YAML に利用者が番号を指定するキーは追加しない。
 
-Reader は、CSV のヘッダーを除いた論理レコード、fixed / rdw の各レコード、または Parquet の各行に、1始まりの元レコード番号 `record_no` を付ける。埋め込み改行を含む CSV も1レコードとして数える。番号は各入力ファイル全体で連続させ、バッチや読み込みパーティションの境界でリセットしない。
+Reader は、CSV のヘッダーを除いた論理レコード、fixed / rdw の各レコード、または JSONL / Parquet の各行に、1始まりの元レコード番号 `record_no` を付ける。埋め込み改行を含む CSV も1レコードとして数える。番号は各入力ファイル全体で連続させ、バッチや読み込みパーティションの境界でリセットしない。
 
 各行の出所を `(dataset_no, record_no)` の組で識別する。この組を利用者の列とは別に保持し、WHERE で除外した後も元番号を付け直さない。中間データセット、サブクエリ、ローカル CTE は参照元の出所と順序キーを引き継ぐ。
 
@@ -1823,7 +1832,7 @@ Linux は `renameat2`、Windows は `SetFileInformationByHandle(FileRenameInfo)`
 - CPU を使う処理の並列度は14節の `--threads` に従う。ランタイムのワーカー数と DataFusion の実行並列度に反映し、Reader / Writer の変換処理にも同じ設定で並列度を制御する。
 - Reader はデータセット番号と元レコード番号を行単位で保持し、物理計画の出力順序を正しく宣言する。ソート・並列結合・集計・UNION ALL を経た場合も順序キーを引き継ぐ。既定の元ファイル順を復元するためにソートと spill が必要になる場合がある。
 - フィルタの pushdown は初期版では対応せず、DataFusion 側で評価する。射影で不要な列の配列構築を省略できても、実際に読んだレコードの全項目は検証する。
-- CSV / fixed / lines / rdw のバッチの目安は8,192行、アダプターのバッチ生成バッファは16 MiB とし、どちらかに達したら返す。16 MiB を超える1レコードは初期版ではエラーとする。
+- CSV / JSONL / fixed / lines / rdw のバッチの目安は8,192行、アダプターのバッチ生成バッファは16 MiB とし、どちらかに達したら返す。16 MiB を超える1レコードは初期版ではエラーとする。
 - CSV の入出力とも、ヘッダーを含め、デコード後の UTF-8 表現で引用符・引用符の二重化・区切り文字・改行を含む1レコードを16 MiBまでとする。出力ではセルをバッファへ追加する前にサイズを検査し、超過時は公開せず出力エラーとする。
 - 有界バッファとバックプレッシャーを使い、同期ファイル I/O や重いデコードは非同期ランタイムを長時間占有しない場所で実行する。
 - DataFusion 用のメモリプールと spill 用ディレクトリを構成する。spill は12.2節の実行専用作業ディレクトリ内に置き、出力用の一時ファイルと同じ tmp フォルダを使う。CLI のメモリ上限の既定値は512 MiB。これは DataFusion 管理下の上限であり、プロセス全体の RSS 上限を意味しない。
@@ -1872,6 +1881,7 @@ dxt run job.yml -p branch=tokyo --param business_date=2026-11-06
 | --- | --- |
 | YAML / import | 記述元ファイル、行・列、設定キー、import の参照経路 |
 | CSV | ファイル、論理レコード番号、可能なら物理行範囲、列名 |
+| JSONL | ファイル、1始まりの行番号、0始まりの行頭バイト位置、項目エラーの列名 |
 | Parquet | ファイル、読込中のバッチの先頭レコード番号、ライブラリから得られる原因 |
 | fixed / rdw | ファイル、1始まりのレコード番号、列名、本体内の0始まりのバイト位置と幅。RDW エラーはヘッダー位置・宣言長も記録 |
 | SQL | 中間データセットまたは出力の ID、SQL 内の位置、参照・型・順序伝搬等の原因 |

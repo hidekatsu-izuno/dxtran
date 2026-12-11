@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.95"
 license = "Apache-2.0"
-description = "Deterministic SQL batch conversion for CSV, fixed, RDW and Parquet files"
+description = "Deterministic SQL batch conversion for CSV, JSONL, fixed, RDW and Parquet files"
 
 [[bin]]
 name = "dxt"
@@ -35,7 +35,7 @@ num-bigint = "0.5"
 parquet = { version = "60", default-features = false, features = ["arrow", "snap", "flate2-zlib-rs", "brotli", "lz4", "zstd"] }
 regex = "1"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["raw_value"] }
 sha2 = "0.11"
 tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros"] }

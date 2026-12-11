@@ -159,9 +159,11 @@ impl CompiledField {
 
 fn validate_storage(spec: &Field, format: Format) -> Result<(FieldType, Option<usize>)> {
     let bad = |message: &str| invalid(spec, message);
-    let delimited = matches!(format, Format::Csv | Format::Apache);
+    let delimited = matches!(format, Format::Csv | Format::Jsonl | Format::Apache);
     let kind = if spec.name.is_none() && !delimited {
         FieldType::Filler
+    } else if format == Format::Jsonl && spec.kind.as_deref() == Some("json") {
+        FieldType::String
     } else {
         FieldType::parse(spec.kind.as_deref().unwrap_or("string"))?
     };
@@ -218,7 +220,7 @@ fn validate_storage(spec: &Field, format: Format) -> Result<(FieldType, Option<u
             || spec.max_length.is_some()
         {
             return Err(bad(
-                "physical layout and NULL markers are forbidden in CSV/Apache",
+                "physical layout and NULL markers are forbidden in CSV/JSONL/Apache",
             ));
         }
         if !matches!(
@@ -231,7 +233,7 @@ fn validate_storage(spec: &Field, format: Format) -> Result<(FieldType, Option<u
                 | FieldType::Timestamp
                 | FieldType::Binary
         ) {
-            return Err(bad("type is not available for CSV/Apache"));
+            return Err(bad("type is not available for CSV/JSONL/Apache"));
         }
     }
     Ok((kind, length))
@@ -288,6 +290,13 @@ fn validate_options(
     {
         return Err(bad("text options require a text storage type"));
     }
+    if format == Format::Jsonl
+        && (spec.trim.is_some() || spec.space_char.is_some())
+        && (matches!(kind, FieldType::Boolean | FieldType::Decimal)
+            || spec.kind.as_deref() == Some("json"))
+    {
+        return Err(bad("JSONL trim and space_char require a JSON string field"));
+    }
     if spec.null_if_pattern.is_some() && !kind.text() {
         return Err(bad("null_if_pattern requires a decoded text storage type"));
     }
@@ -295,9 +304,13 @@ fn validate_options(
         || spec.false_values.is_some()
         || spec.true_output.is_some()
         || spec.false_output.is_some())
-        && kind != FieldType::Boolean
+        && (kind != FieldType::Boolean || format == Format::Jsonl)
     {
-        return Err(bad("boolean options require boolean"));
+        return Err(bad(if format == Format::Jsonl {
+            "JSONL uses native booleans"
+        } else {
+            "boolean options require boolean"
+        }));
     }
     if (spec.datetime_pattern.is_some() || spec.two_digit_year_start.is_some())
         && !matches!(
@@ -313,9 +326,10 @@ fn validate_options(
         return Err(bad("unit/timezone used on incompatible type"));
     }
     if spec.binary_encoding.is_some()
-        && !(kind == FieldType::Binary && matches!(format, Format::Csv | Format::Apache))
+        && !(kind == FieldType::Binary
+            && matches!(format, Format::Csv | Format::Jsonl | Format::Apache))
     {
-        return Err(bad("binary_encoding requires CSV/Apache binary"));
+        return Err(bad("binary_encoding requires CSV/JSONL/Apache binary"));
     }
     if spec
         .binary_encoding

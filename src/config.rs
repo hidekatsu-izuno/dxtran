@@ -266,6 +266,7 @@ impl Loader {
 #[serde(rename_all = "lowercase")]
 pub enum Format {
     Csv,
+    Jsonl,
     Apache,
     Fixed,
     Lines,
@@ -1012,6 +1013,21 @@ fn datasets(node: &Node, output: bool, documentation: bool) -> Result<Vec<Datase
                         ))
                         .context(&node.origin));
                     }
+                }
+            } else if d.format == Format::Jsonl {
+                if let Some(node) = n.get("encoding") {
+                    let encoding = crate::encoding::TextEncoding::resolve(&d.encoding)
+                        .map_err(|e| e.context(&node.origin))?;
+                    if !encoding.is_utf8() {
+                        return Err(Error::config("JSONL requires UTF-8").context(&node.origin));
+                    }
+                } else {
+                    d.encoding = "utf-8".into();
+                }
+                if output && let Some(node) = n.get("fields") {
+                    return Err(
+                        Error::config("JSONL output fields come from SQL").context(&node.origin)
+                    );
                 }
             } else if d.format != Format::Lua && n.get("encoding").is_none() {
                 return Err(Error::config("encoding is required").context(&n.origin));
