@@ -1,7 +1,7 @@
 //! Validate destinations, prepare access rights for every output, then publish.
 use crate::filesystem::{Security, filesystem, identity};
 use crate::{
-    config::{Format, Job},
+    config::{Dataset, Format, Job},
     error::{Error, Result},
 };
 use std::{
@@ -9,6 +9,13 @@ use std::{
     fs::{self, File},
     path::{Path, PathBuf},
 };
+
+fn destinations(job: &Job) -> impl Iterator<Item = (usize, &Dataset, &PathBuf)> {
+    job.output
+        .iter()
+        .enumerate()
+        .flat_map(|(index, output)| output.paths().map(move |path| (index, output, path)))
+}
 
 fn canonical_destination(path: &Path) -> Result<PathBuf> {
     let parent = path
@@ -65,20 +72,21 @@ pub fn preflight(job: &Job, temp: &Path) -> Result<()> {
         .input
         .iter()
         .chain(job.output.iter().filter(|d| d.format == Format::Lua))
+        .flat_map(Dataset::paths)
     {
-        let path = fs::canonicalize(&input.path)
-            .map_err(|e| Error::config(e.to_string()).context(input.path.display()))?;
+        let path = fs::canonicalize(input)
+            .map_err(|e| Error::config(e.to_string()).context(input.display()))?;
         if !path.is_file() {
             return Err(Error::config("input must be a regular file"));
         }
         paths.insert(path);
-        inodes.insert(identity(&input.path).map_err(|e| Error::config(e.to_string()))?);
+        inodes.insert(identity(input).map_err(|e| Error::config(e.to_string()))?);
     }
-    for output in &job.output {
+    for (_, output, path) in destinations(job) {
         if output.format == Format::Lua {
             continue;
         }
-        let dest = canonical_destination(&output.path)?;
+        let dest = canonical_destination(path)?;
         let existing = match fs::symlink_metadata(&dest) {
             Ok(meta) if meta.file_type().is_file() => true,
             Ok(_) => return Err(Error::config("output must be a regular file")),
@@ -134,27 +142,49 @@ impl DestinationState {
         }))
     }
 }
-struct PreparedFile<'a> {
-    source: &'a Path,
+struct PreparedFile {
+    source: PathBuf,
     destination: PathBuf,
     previous: Option<DestinationState>,
     // Windows excludes other opens until the prepared file has been renamed.
     file: File,
 }
-enum PreparedOutput<'a> {
-    File(PreparedFile<'a>),
-    Lua(&'a Path),
+enum PreparedOutput {
+    File(PreparedFile),
+    Lua(PathBuf),
 }
-fn prepare_outputs<'a>(job: &Job, staged: &'a [PathBuf]) -> Result<Vec<PreparedOutput<'a>>> {
+fn copy_staged(source: &Path, copy: &Path) -> std::io::Result<()> {
+    let mut input = File::open(source)?;
+    let mut output = crate::filesystem::create_staging_file(copy)?;
+    std::io::copy(&mut input, &mut output)?;
+    output.sync_all()
+}
+
+fn prepare_outputs(job: &Job, staged: &[PathBuf]) -> Result<Vec<PreparedOutput>> {
     if job.output.len() != staged.len() {
         return Err(Error::output("staged output count does not match the job"));
     }
-    job.output
-        .iter()
-        .zip(staged)
-        .map(|(output, source)| {
+    // Copy before applying destination permissions or taking exclusive Windows handles.
+    let mut sources = Vec::with_capacity(staged.len());
+    for (output, source) in job.output.iter().zip(staged) {
+        sources.push(source.clone());
+        for (index, path) in output.additional_paths.iter().enumerate() {
+            let copy = source.with_extension(format!("copy.{index}.tmp"));
+            copy_staged(source, &copy).map_err(|e| {
+                Error::output(e.to_string()).context(format!(
+                    "output {} {}: staging copy failed; no outputs published",
+                    output.id,
+                    path.display()
+                ))
+            })?;
+            sources.push(copy);
+        }
+    }
+    destinations(job)
+        .zip(sources)
+        .map(|((_, output, path), source)| {
             if output.format == Format::Lua {
-                crate::sink::lua::spool(source).map_err(|e| {
+                crate::sink::lua::spool(&source).map_err(|e| {
                     e.context(format!(
                         "output {}: staging preparation failed; no outputs published",
                         output.id
@@ -163,13 +193,13 @@ fn prepare_outputs<'a>(job: &Job, staged: &'a [PathBuf]) -> Result<Vec<PreparedO
                 return Ok(PreparedOutput::Lua(source));
             }
             let prepare = || -> Result<_> {
-                let destination = canonical_destination(&output.path)?;
+                let destination = canonical_destination(path)?;
                 let previous = DestinationState::read(&destination)?;
                 if previous.is_some() && output.mode.as_deref() != Some("overwrite") {
                     return Err(Error::output("output already exists"));
                 }
                 let file =
-                    crate::filesystem::prepare(source, previous.as_ref().map(|p| &p.security))
+                    crate::filesystem::prepare(&source, previous.as_ref().map(|p| &p.security))
                         .map_err(|e| Error::output(e.to_string()))?;
                 Ok(PreparedOutput::File(PreparedFile {
                     source,
@@ -180,8 +210,9 @@ fn prepare_outputs<'a>(job: &Job, staged: &'a [PathBuf]) -> Result<Vec<PreparedO
             };
             prepare().map_err(|e| {
                 e.context(format!(
-                    "output {}: permission preparation failed; no outputs published",
-                    output.id
+                    "output {} {}: permission preparation failed; no outputs published",
+                    output.id,
+                    path.display()
                 ))
             })
         })
@@ -191,18 +222,24 @@ pub fn publish(job: &Job, staged: &[PathBuf]) -> Result<()> {
     let prepared = prepare_outputs(job, staged)?;
     publish_prepared(job, prepared)
 }
-fn publish_prepared(job: &Job, prepared: Vec<PreparedOutput<'_>>) -> Result<()> {
+fn publish_prepared(job: &Job, prepared: Vec<PreparedOutput>) -> Result<()> {
     let mut published = vec![];
-    for (i, (output, prepared)) in job.output.iter().zip(prepared).enumerate() {
+    let unpublished = |start| {
+        destinations(job)
+            .skip(start)
+            .map(|(_, d, path)| (&d.id, path))
+            .collect::<Vec<_>>()
+    };
+    for (i, ((index, output, path), prepared)) in destinations(job).zip(prepared).enumerate() {
         let prepared = match prepared {
             PreparedOutput::Lua(source) => {
-                if let Err(error) = crate::sink::lua::publish(output, source) {
+                if let Err(error) = crate::sink::lua::publish(output, &source) {
                     return Err(error.context(format!(
                         "external publication failed; published={published:?}; failed_external={}; not_started={:?}",
-                        output.id, job.output[i + 1..].iter().map(|d| &d.id).collect::<Vec<_>>()
+                        output.id, job.output[index + 1..].iter().map(|d| &d.id).collect::<Vec<_>>()
                     )));
                 }
-                published.push((&output.id, &output.path));
+                published.push((&output.id, path));
                 continue;
             }
             PreparedOutput::File(prepared) => prepared,
@@ -215,7 +252,7 @@ fn publish_prepared(job: &Job, prepared: Vec<PreparedOutput<'_>>) -> Result<()> 
             }
             // An initially missing destination must not overwrite a racing creator.
             crate::filesystem::publish(
-                prepared.source,
+                &prepared.source,
                 &prepared.destination,
                 prepared.previous.is_some(),
                 &prepared.file,
@@ -225,22 +262,16 @@ fn publish_prepared(job: &Job, prepared: Vec<PreparedOutput<'_>>) -> Result<()> 
         if let Err(e) = publish() {
             return Err(e.context(format!(
                 "publication failed; published={published:?}; unpublished={:?}",
-                job.output[i..]
-                    .iter()
-                    .map(|d| (&d.id, &d.path))
-                    .collect::<Vec<_>>()
+                unpublished(i)
             )));
         }
-        published.push((&output.id, &output.path));
+        published.push((&output.id, path));
         if let Err(e) = crate::filesystem::sync_directory(prepared.source.parent().unwrap())
             .and_then(|_| crate::filesystem::sync_directory(prepared.destination.parent().unwrap()))
         {
             return Err(Error::output(e.to_string()).context(format!(
                 "publication sync failed; published={published:?}; unpublished={:?}",
-                job.output[i + 1..]
-                    .iter()
-                    .map(|d| (&d.id, &d.path))
-                    .collect::<Vec<_>>()
+                unpublished(i + 1)
             )));
         }
     }
@@ -295,6 +326,28 @@ mod tests {
         assert_eq!(fs::read(&job.output[1].path).unwrap(), b"racing writer");
         assert!(!staged[0].exists());
         assert!(staged[1].exists());
+    }
+
+    #[test]
+    fn racing_copy_destination_reports_remaining_paths_in_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut job = two_outputs(dir.path());
+        let copy = dir.path().join("copy.csv");
+        job.output[0].additional_paths.push_back(copy.clone());
+        let staged = [dir.path().join("a.tmp"), dir.path().join("b.tmp")];
+        for path in &staged {
+            fs::write(path, "new").unwrap();
+        }
+        let prepared = prepare_outputs(&job, &staged).unwrap();
+        fs::write(&copy, "racing writer").unwrap();
+        let error = publish_prepared(&job, prepared).unwrap_err();
+        let (published, unpublished) = error.message.split_once("; unpublished=").unwrap();
+        assert!(published.contains("first.csv"));
+        assert!(!published.contains("copy.csv"));
+        assert!(unpublished.find("copy.csv").unwrap() < unpublished.find("second.csv").unwrap());
+        assert_eq!(fs::read(&job.output[0].path).unwrap(), b"new");
+        assert_eq!(fs::read(&copy).unwrap(), b"racing writer");
+        assert!(!job.output[1].path.exists());
     }
 
     #[test]

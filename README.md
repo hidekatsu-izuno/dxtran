@@ -53,6 +53,34 @@ sql: |
   WHERE region = ${branch} AND business_date = ${business_date}
 ```
 
+同じレイアウトのファイルは、入力の `path` に配列で指定できます。次の例では `SELECT * FROM sales` で1月分、2月分の順に全行を取得できます。各ファイルの行順と重複行はそのまま保たれます。
+
+```yaml
+input:
+  - id: sales
+    format: csv
+    path: [sales01.csv, sales02.csv]
+    encoding: utf-8
+    fields:
+      - {name: customer_id}
+      - {name: amount, type: decimal, precision: 9, scale: 2}
+```
+
+CSV のヘッダーは各ファイルで読み取ります。配列には1件以上のパスを指定してください。`--input.sales.path=other.csv` を渡すと、配列全体を1ファイルで置き換えます。[複数ファイルの入力仕様](docs/SPEC.md#61-共通項目)も参照してください。
+
+出力の `path` にも配列を指定できます。次の例では SQL を1回実行し、生成した CSV を2か所に保存します。圧縮を指定した場合も、圧縮後のバイト列をそのままコピーします。
+
+```yaml
+output:
+  - id: result
+    sql: SELECT * FROM sales
+    format: csv
+    path: [out/sales.csv, archive/sales.csv]
+    encoding: utf-8
+```
+
+各出力先の親ディレクトリはあらかじめ作成し、一時ディレクトリと同じファイルシステム・マウント上に置いてください。既定では1か所でも出力が存在すると処理を中止します。`mode: overwrite` は全出力先に適用されます。`--output.result.path=other.csv` は配列全体を1つの出力先に置き換えます。Lua プラグインの `path` は入出力ともに単一の文字列です。[公開時の保証と制限](docs/SPEC.md#122-公開の保証と限界)も参照してください。
+
 入出力の `path` では `${名前}` でパラメーターを展開できます。日付は `2026-11-07` の形式になり、CLIから渡した値も利用できます。YAMLの相対パスは記述元のYAML、CLIで上書きした相対パスは実行ディレクトリを基準に、展開後に解決します。
 
 ```yaml

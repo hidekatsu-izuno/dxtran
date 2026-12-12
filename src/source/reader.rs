@@ -92,7 +92,10 @@ impl InputReader {
                     .map_err(|e| {
                         e.context(format!("input {} {}", dataset.id, dataset.path.display()))
                     })?
-                    .ok_or_else(|| Error::input("required CSV header is missing"))?;
+                    .ok_or_else(|| {
+                        Error::input("required CSV header is missing")
+                            .context(dataset.path.display())
+                    })?;
                 if header
                     .iter()
                     .map(|c| c.value.as_str())
@@ -177,11 +180,36 @@ impl InputReader {
             decode_scratch: Default::default(),
         })
     }
+    // Reset framing, decompression and headers per file. The logical record
+    // number continues across files for checks and stable SQL ordering.
+    pub(crate) fn advance_file(&mut self) -> Result<bool> {
+        let Some(path) = self.dataset.additional_paths.pop_front() else {
+            return Ok(false);
+        };
+        let remaining = std::mem::take(&mut self.dataset.additional_paths);
+        self.dataset.path = path;
+        let mut next = Self::open(&self.dataset, &self.layout)?;
+        next.dataset.additional_paths = remaining;
+        next.record = self.record;
+        *self = next;
+        Ok(true)
+    }
+
     pub fn next_row(&mut self) -> Result<Option<Vec<ScalarValue>>> {
         let mut row = Vec::with_capacity(self.layout.schema.fields().len());
         Ok(self.next_row_into(&mut row)?.then_some(row))
     }
     pub fn next_row_into(&mut self, row: &mut Vec<ScalarValue>) -> Result<bool> {
+        loop {
+            if self.next_file_row(row)? {
+                return Ok(true);
+            }
+            if !self.advance_file()? {
+                return Ok(false);
+            }
+        }
+    }
+    fn next_file_row(&mut self, row: &mut Vec<ScalarValue>) -> Result<bool> {
         row.clear();
         if matches!(self.reader, Reader::Parquet(_) | Reader::Lua(_)) {
             let Some(batch) = self.native_batch(self.layout.schema.clone(), None, 1)? else {
@@ -382,6 +410,18 @@ impl InputReader {
         bound
     }
     pub(crate) fn next_batch(
+        &mut self,
+        schema: SchemaRef,
+        dataset_no: Option<usize>,
+    ) -> Result<Option<RecordBatch>> {
+        loop {
+            let batch = self.next_file_batch(schema.clone(), dataset_no)?;
+            if batch.is_some() || !self.advance_file()? {
+                return Ok(batch);
+            }
+        }
+    }
+    fn next_file_batch(
         &mut self,
         schema: SchemaRef,
         dataset_no: Option<usize>,

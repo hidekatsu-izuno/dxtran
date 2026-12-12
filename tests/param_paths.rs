@@ -276,3 +276,147 @@ fn relative_path_bases_are_not_interpreted_as_templates() {
     );
     success(invoke(&save(&cwd, &config), root, "run", &[]));
 }
+
+#[test]
+fn path_array_concatenates_files_in_order_and_cli_replaces_the_whole_list() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir(root.join("defs")).unwrap();
+    fs::write(root.join("defs/path.yml"), "part_${part}.csv\n").unwrap();
+    fs::write(root.join("defs/part_a.csv"), "value\na\nb\n").unwrap();
+    fs::write(root.join("empty.csv"), "value\n").unwrap();
+    fs::write(root.join("b.csv"), "value\nz\nb").unwrap();
+    let mut config = job();
+    config["params"] = json!({"part":{"default":"'a'"}});
+    config["input"][0]["path"] = json!(["b.csv","empty.csv",{"import":"defs/path.yml"},"b.csv"]);
+    let path = save(root, &config);
+    let scan = success(invoke(&path, root, "check", &["--scan"]));
+    assert!(String::from_utf8_lossy(&scan.stdout).contains("data: 6 records scanned"));
+    success(invoke(&path, root, "run", &["--threads", "4"]));
+    assert_eq!(
+        fs::read_to_string(root.join("out.csv")).unwrap(),
+        "value\nz\nb\na\nb\nz\nb\n"
+    );
+    success(invoke(&path, root, "run", &["--input.data.path=b.csv"]));
+    assert_eq!(
+        fs::read_to_string(root.join("out.csv")).unwrap(),
+        "value\nz\nb\n"
+    );
+}
+
+#[test]
+fn path_array_checks_later_headers_and_protects_every_input() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("in.csv"), "value\na\n").unwrap();
+    fs::write(root.join("other.csv"), "wrong\nb\n").unwrap();
+    let mut config = job();
+    config["input"][0]["path"] = json!(["in.csv", "other.csv"]);
+    let result = invoke(&save(root, &config), root, "check", &[]);
+    assert_eq!(result.status.code(), Some(3));
+    assert!(String::from_utf8_lossy(&result.stderr).contains("other.csv"));
+    fs::write(root.join("other.csv"), "value\nb\n").unwrap();
+    config["output"][0]["path"] = json!("other.csv");
+    assert!(
+        !invoke(&save(root, &config), root, "run", &[])
+            .status
+            .success()
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("other.csv")).unwrap(),
+        "value\nb\n"
+    );
+}
+
+#[test]
+fn invalid_path_arrays_are_configuration_errors() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for paths in [
+        json!([]),
+        json!(["a", ""]),
+        json!(["a", null]),
+        json!([["a"]]),
+        json!([42]),
+    ] {
+        let mut config = job();
+        config["input"][0]["path"] = paths;
+        assert!(
+            dxtran::config::load(&save(root, &config)).is_err(),
+            "{config}"
+        );
+    }
+    let mut config = job();
+    config["output"][0]["path"] = json!([]);
+    assert!(dxtran::config::load(&save(root, &config)).is_err());
+}
+
+#[test]
+fn output_paths_copy_encoded_bytes_once_and_accept_cli_replacement() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir(root.join("archive")).unwrap();
+    fs::write(root.join("archive/file.yml"), "copy_${day}.gz\n").unwrap();
+    fs::write(root.join("in.csv"), "value\nx\ny\n").unwrap();
+    let mut config = job();
+    config["params"] = json!({"day":{"default":"7"}});
+    config["output"][0]["path"] = json!(["out.gz",{"import":"archive/file.yml"},"third.gz"]);
+    config["output"][0]["compression"] = json!("gzip");
+    config["output"][0]["check"] = json!({"when":"TRUE","level":"info","message":"checked-once"});
+    let path = save(root, &config);
+    for command in ["check", "explain"] {
+        success(invoke(&path, root, command, &[]));
+        for name in ["out.gz", "archive/copy_7.gz", "third.gz"] {
+            assert!(!root.join(name).exists());
+        }
+    }
+    fs::write(root.join("archive/copy_7.gz"), "old").unwrap();
+    let result = success(invoke(&path, root, "run", &[]));
+    let log = String::from_utf8_lossy(&result.stdout);
+    assert_eq!(log.matches("checked-once").count(), 2);
+    let log = String::from_utf8_lossy(&result.stderr);
+    assert_eq!(log.matches("output_staged").count(), 1);
+    assert!(log.contains("copy_7.gz"));
+    let bytes = fs::read(root.join("out.gz")).unwrap();
+    assert!(bytes.starts_with(&[0x1f, 0x8b]));
+    fs::write(root.join("out.gz"), "changed").unwrap();
+    for name in ["archive/copy_7.gz", "third.gz"] {
+        assert_eq!(fs::read(root.join(name)).unwrap(), bytes);
+    }
+    fs::write(root.join("in.csv"), "value\nchanged\n").unwrap();
+    success(invoke(
+        &path,
+        root,
+        "run",
+        &["--output.result.path=single.gz"],
+    ));
+    assert_ne!(fs::read(root.join("single.gz")).unwrap(), bytes);
+    assert_eq!(fs::read(root.join("out.gz")).unwrap(), b"changed");
+    assert_eq!(fs::read(root.join("archive/copy_7.gz")).unwrap(), bytes);
+}
+
+#[test]
+fn output_paths_validate_all_destinations_before_writing() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("in.csv"), "value\nx\n").unwrap();
+    fs::write(root.join("existing.csv"), "keep").unwrap();
+    for other in [
+        "./out.csv",
+        "in.csv",
+        "job.json",
+        "missing/out.csv",
+        "existing.csv",
+    ] {
+        let mut config = job();
+        config["output"][0]["path"] = json!(["out.csv", other]);
+        if other == "existing.csv" {
+            config["output"][0]["mode"] = json!("error_if_exists");
+        }
+        let result = invoke(&save(root, &config), root, "run", &[]);
+        assert_eq!(result.status.code(), Some(2), "{other}");
+        assert!(!root.join("out.csv").exists());
+        assert_eq!(fs::read(root.join("in.csv")).unwrap(), b"value\nx\n");
+        assert_eq!(fs::read(root.join("existing.csv")).unwrap(), b"keep");
+    }
+}

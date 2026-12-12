@@ -1,9 +1,9 @@
 use crate::error::{Error, Result};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use sonic_rs::{JsonValueTrait, Value};
+use sonic_rs::{JsonValueMutTrait, JsonValueTrait, Value};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     fs,
     path::{Path, PathBuf},
 };
@@ -608,7 +608,9 @@ pub struct Dataset {
     #[serde(default)]
     pub path: PathBuf,
     #[serde(skip)]
-    pub(crate) path_template: Option<PathTemplate>,
+    pub(crate) additional_paths: VecDeque<PathBuf>,
+    #[serde(skip)]
+    pub(crate) path_templates: Vec<(usize, PathTemplate)>,
     pub compression: Option<Compression>,
     #[serde(default)]
     pub encoding: String,
@@ -647,6 +649,11 @@ impl PathTemplate {
     }
 }
 impl Dataset {
+    /// Dataset paths in declaration order.
+    pub fn paths(&self) -> impl Iterator<Item = &PathBuf> {
+        std::iter::once(&self.path).chain(&self.additional_paths)
+    }
+
     /// Allow this standalone dataset to execute trusted Lua with process privileges.
     /// This also permits top-level execution during metadata validation.
     /// For datasets belonging to a job, use `Job::allow_unsafe_lua` instead.
@@ -923,7 +930,32 @@ fn datasets(node: &Node, output: bool, documentation: bool) -> Result<Vec<Datase
                 ))
                 .context(&n.origin));
             }
-            let mut d: Dataset = n.decode()?;
+            // Decode paths separately to preserve each imported element's origin.
+            let mut value = n.value();
+            if let Some(map) = value.as_object_mut() {
+                map.remove(&"path");
+            }
+            let mut d: Dataset = sonic_rs::from_value(&value)
+                .map_err(|e| Error::config(e.to_string()).context(&n.origin))?;
+            let paths = match path {
+                Some(Node {
+                    kind: Kind::Sequence(items),
+                    origin,
+                    ..
+                }) => {
+                    if d.format == Format::Lua {
+                        return Err(
+                            Error::config("Lua path must be a single string").context(origin)
+                        );
+                    }
+                    if items.is_empty() {
+                        return Err(Error::config("path array must not be empty").context(origin));
+                    }
+                    items.as_slice()
+                }
+                Some(single) => std::slice::from_ref(single),
+                None => &[],
+            };
             d.origin = Some(n.origin.clone());
             d.sql_origin = n.get("sql").map(|n| n.origin.clone());
             check_origins(&mut d.check, n.get("check"));
@@ -935,12 +967,13 @@ fn datasets(node: &Node, output: bool, documentation: bool) -> Result<Vec<Datase
                         .context(&n.origin),
                 );
             }
-            if let Some(path) = path {
-                if d.path.as_os_str().is_empty() {
+            for (index, path) in paths.iter().enumerate() {
+                let file: PathBuf = path.decode()?;
+                if file.as_os_str().is_empty() {
                     return Err(Error::config("path must not be empty").context(&path.origin));
                 }
                 // Inspect the original CLI value so ${...} in the CWD remains literal.
-                let raw_path = path.cli_path.as_ref().unwrap_or(&d.path);
+                let raw_path = path.cli_path.as_ref().unwrap_or(&file);
                 let templated = PathTemplate::applies(raw_path);
                 let base = if templated && path.origin.file == Path::new("<command line>") {
                     std::env::current_dir().map_err(|e| Error::config(e.to_string()))?
@@ -948,13 +981,21 @@ fn datasets(node: &Node, output: bool, documentation: bool) -> Result<Vec<Datase
                     path.origin.file.parent().unwrap().to_owned()
                 };
                 if templated {
-                    d.path_template = Some(PathTemplate {
-                        raw: raw_path.to_str().unwrap().to_owned(),
-                        base: base.clone(),
-                        origin: path.origin.clone(),
-                    });
+                    d.path_templates.push((
+                        index,
+                        PathTemplate {
+                            raw: raw_path.to_str().unwrap().to_owned(),
+                            base: base.clone(),
+                            origin: path.origin.clone(),
+                        },
+                    ));
                 }
-                d.path = base.join(&d.path);
+                let resolved = base.join(file);
+                if index == 0 {
+                    d.path = resolved;
+                } else {
+                    d.additional_paths.push_back(resolved);
+                }
             }
             if let Some(lua) = &mut d.lua {
                 let raw = n.get("lua").unwrap();

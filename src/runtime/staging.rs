@@ -105,9 +105,11 @@ async fn stage_output(
         .map_err(|e| Error::output(e.to_string()))?
         .len();
     let (spill_count, spilled_bytes) = spill_metrics(&physical);
-    log(
-        json!({"event":"output_staged","run_id":run_id,"output":d.id,"path":d.path,"rows":rows,"bytes":bytes,"spill_count":spill_count,"spilled_bytes":spilled_bytes,"seconds":start.elapsed().as_secs_f64()}),
-    );
+    let mut event = json!({"event":"output_staged","run_id":run_id,"output":d.id,"path":d.path,"rows":rows,"bytes":bytes,"spill_count":spill_count,"spilled_bytes":spilled_bytes,"seconds":start.elapsed().as_secs_f64()});
+    if !d.additional_paths.is_empty() {
+        event["paths"] = json!(d.paths().collect::<Vec<_>>());
+    }
+    log(event);
     Ok(file)
 }
 

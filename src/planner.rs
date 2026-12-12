@@ -57,7 +57,10 @@ pub async fn plan(ctx: &SessionContext, job: &Job) -> Result<PlannedJob> {
     ));
     for (i, d) in job.input.iter().enumerate() {
         let layout = RecordLayout::input(d).map_err(|e| e.context(&d.id))?;
-        InputReader::open(d, &layout)?;
+        {
+            let mut reader = InputReader::open(d, &layout)?;
+            while reader.advance_file()? {}
+        }
         let source = SourceTable {
             dataset: d.clone(),
             layout: layout.clone(),

@@ -225,3 +225,23 @@ fn parallel_conversion_cancels_and_cleans_temporary_output() {
     assert_eq!(fs::read(d.path().join("out.dat")).unwrap(), b"previous");
     assert_eq!(fs::read_dir(d.path().join("tmp")).unwrap().count(), 1);
 }
+
+#[test]
+fn path_array_preserves_batch_order_and_rejects_records_split_across_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let mut config = job(root, 32, "none", "SELECT * FROM data");
+    config["input"][0]["path"] = json!(["first.dat", "second.dat"]);
+    let bytes = records(9000, 32, &[]);
+    for split in [8200 * 32, 8200 * 32 + 1] {
+        fs::write(root.join("first.dat"), &bytes[..split]).unwrap();
+        fs::write(root.join("second.dat"), &bytes[split..]).unwrap();
+        let result = run(root, &config, 4, "64MiB");
+        if split % 32 == 0 {
+            ok(result);
+        } else {
+            assert_eq!(result.status.code(), Some(3));
+        }
+        assert_eq!(fs::read(root.join("out.dat")).unwrap(), bytes);
+    }
+}

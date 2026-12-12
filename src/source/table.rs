@@ -164,7 +164,11 @@ impl ExecutionPlan for SourceExec {
         // Checks have ordered logging/abort effects. Keep a checked input's
         // decode and checks together so a later codec error cannot hide an
         // earlier check, and parallel read-ahead cannot emit later messages.
-        let workers = if self.source.layout.checks.is_empty() {
+        // Parallel readers split a single file. Use the sequential reader
+        // for path arrays so all files share one record counter.
+        let workers = if self.source.layout.checks.is_empty()
+            && self.source.dataset.additional_paths.is_empty()
+        {
             crate::parallel::workers(context.session_config().target_partitions(), limit)
         } else {
             1

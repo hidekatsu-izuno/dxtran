@@ -489,3 +489,24 @@ fn parquet_errors_do_not_replace_outputs() {
     }
     assert_eq!(fs::read_dir(dir.path().join("tmp")).unwrap().count(), 0);
 }
+
+#[test]
+fn path_array_uses_the_first_schema_and_reads_all_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let batch = native_batch(4);
+    write(&root.join("a.parquet"), &batch.slice(2, 2), true);
+    write(&root.join("b.parquet"), &batch.slice(0, 2), true);
+    let config = json!({"input":[{"id":"data","format":"parquet","path":["a.parquet","b.parquet"]}],
+        "output":[{"id":"result","format":"csv","path":"out.csv","mode":"overwrite","encoding":"utf-8","sql":"SELECT n FROM data"}]});
+    ok(invoke(root, &config, "run", false, 4));
+    assert_eq!(
+        fs::read_to_string(root.join("out.csv")).unwrap(),
+        "n\n2\n3\n0\n1\n"
+    );
+    write(&root.join("b.parquet"), &batch.project(&[0]).unwrap(), true);
+    assert_eq!(
+        invoke(root, &config, "check", false, 4).status.code(),
+        Some(3)
+    );
+}

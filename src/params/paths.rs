@@ -70,14 +70,18 @@ pub(super) fn expand(
     let mut expanded = Vec::new();
     for (side, datasets) in [("input", &mut job.input), ("output", &mut job.output)] {
         for dataset in datasets {
-            let Some(template) = dataset.path_template.take() else {
-                continue;
-            };
-            let path = substitute(&template.raw, values).map_err(|e| {
-                e.context(format!("{side}.{}.path {}", dataset.id, template.origin))
-            })?;
-            dataset.path = template.base.join(path);
-            expanded.push((side.to_owned(), dataset.id.clone(), dataset.path.clone()));
+            for (index, template) in dataset.path_templates.drain(..) {
+                let path = substitute(&template.raw, values).map_err(|e| {
+                    e.context(format!("{side}.{}.path {}", dataset.id, template.origin))
+                })?;
+                let dest = if index == 0 {
+                    &mut dataset.path
+                } else {
+                    &mut dataset.additional_paths[index - 1]
+                };
+                *dest = template.base.join(path);
+                expanded.push((side.to_owned(), dataset.id.clone(), dest.clone()));
+            }
         }
     }
     Ok(expanded)
